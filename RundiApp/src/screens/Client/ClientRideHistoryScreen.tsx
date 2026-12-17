@@ -18,6 +18,21 @@ import { useTranslation } from 'react-i18next';
 import { formatCurrency } from '../../utils/format/safeFormatters';
 import { getRideServiceTypeLabel } from '../../utils/ride/rideFeatureLabels';
 
+// payment_status (enum backend) → clave i18n de client.rideHistory.paymentStatus.
+const PAYMENT_STATUS_KEY_MAP: Record<string, string> = {
+  completed: 'paid',
+  payment_completed: 'payment_completed',
+  confirmed: 'confirmed',
+  pending: 'pending',
+  pending_confirmation: 'pending_confirmation',
+  pending_capture: 'pending',
+  payment_in_progress: 'pending',
+  in_progress: 'pending',
+  processing: 'pending',
+  canceled: 'canceled',
+  failed: 'failed',
+};
+
 export default function ClientRideHistoryScreen({ navigation }: any) {
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
@@ -63,8 +78,8 @@ export default function ClientRideHistoryScreen({ navigation }: any) {
     const commission = item.commission ?? item.primaryPayment?.commission ?? 0;
     const tip = item.primaryPayment?.tip ?? 0;
     const netAmount = price - commission;
-    const paymentStatus =
-      item.primaryPayment?.status ?? item.paymentType ?? t('client.rideHistory.labels.paymentMissing');
+    const paymentStatus: string | null =
+      item.primaryPayment?.status ?? item.payments?.[0]?.status ?? null;
     const paymentMethodRaw =
       item.primaryPayment?.paymentMethod ?? item.paymentType;
     const paymentMethod =
@@ -89,11 +104,13 @@ export default function ClientRideHistoryScreen({ navigation }: any) {
 
     const statusColor = getStatusColor(item.status);
     const paymentStatusColor =
-      paymentStatus === 'completed'
+      paymentStatus === null
+        ? colors.textSecondary
+        : ['completed', 'payment_completed', 'confirmed'].includes(paymentStatus)
         ? colors.success
-        : paymentStatus === 'pending'
-        ? colors.warning
-        : colors.textSecondary;
+        : ['failed', 'canceled'].includes(paymentStatus)
+        ? colors.error
+        : colors.warning;
 
     const addresses: string[] =
       item.hasMultipleStops && item.allAddresses && item.allAddresses.length > 0
@@ -203,11 +220,9 @@ export default function ClientRideHistoryScreen({ navigation }: any) {
                 <View style={[styles.statusPill, { backgroundColor: paymentStatusColor + '26' }]}>
                   <View style={[styles.statusPillDot, { backgroundColor: paymentStatusColor }]} />
                   <Text style={[styles.statusPillText, { color: paymentStatusColor }]}>
-                    {paymentStatus === 'completed'
-                      ? t('client.rideHistory.paymentStatus.paid')
-                      : paymentStatus === 'pending'
-                      ? t('client.rideHistory.paymentStatus.pending')
-                      : t('client.rideHistory.paymentStatus.other', { status: paymentStatus })}
+                    {paymentStatus === null
+                      ? t('client.rideHistory.labels.paymentMissing')
+                      : t(`client.rideHistory.paymentStatus.${PAYMENT_STATUS_KEY_MAP[paymentStatus] ?? 'other'}`, { status: paymentStatus })}
                   </Text>
                 </View>
               </View>

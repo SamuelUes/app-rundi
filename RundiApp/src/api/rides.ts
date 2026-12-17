@@ -80,6 +80,18 @@ export async function rejectRide(rideId: string, reason?: string): Promise<void>
   await client.post(`/rides/${rideId}/reject`, { reason: reason ?? 'not_interested' });
 }
 
+export interface RidePaymentSummary {
+  id: string;
+  status: string;
+  amount?: number;
+  tip?: number;
+  commission?: number;
+  total?: number;
+  finalAmount?: number;
+  paymentMethod?: string;
+  paidAt?: string;
+}
+
 export interface RideSummary {
   id: string;
   firebaseRideId?: string;
@@ -94,6 +106,7 @@ export interface RideSummary {
   finalFare?: number;
   requestedAt: string;
   completedAt?: string;
+  primaryPayment?: RidePaymentSummary;
 }
 
 /** Historial del actor; role=client|driver|follower (default client). */

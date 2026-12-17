@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import type { TFunction } from 'i18next';
+import { resolveCancellationReason } from '../../../utils/ride/cancellationReason';
 
 interface RideDetailsTimelineProps {
   ride: any;
@@ -37,7 +38,9 @@ export function RideDetailsTimeline({
       label: t('shared.rideDetail.sections.timeline.canceled'),
       at: formatDateTime(ride.canceledAt),
       canceled: true,
-      reason: typeof ride.cancelReason === 'string' ? ride.cancelReason : undefined,
+      reason: typeof ride.cancelReason === 'string'
+        ? resolveCancellationReason(ride.cancelReason, (key) => t(key))
+        : undefined,
     });
   } else if (ride.cancelReason && typeof ride.cancelReason === 'string') {
     events.push({
@@ -45,7 +48,7 @@ export function RideDetailsTimeline({
       label: t('shared.rideDetail.sections.timeline.canceled'),
       at: t('shared.rideDetail.labels.notAvailable'),
       canceled: true,
-      reason: ride.cancelReason,
+      reason: resolveCancellationReason(ride.cancelReason, (key) => t(key)),
     });
   }
 

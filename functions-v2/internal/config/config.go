@@ -38,20 +38,22 @@ type Config struct {
 	CloudTasksLocalToken   string
 
 	// Operación
-	APIBaseURL            string
-	OfferTTL              time.Duration
-	GPSMinInterval        time.Duration
-	PresenceTimeout       time.Duration
-	MatchRadiusKm         float64
-	MatchMaxOffers        int
-	AppCheckEnforce       string // "off" | "monitor" | "enforce"
-	RateLimitMode         string
-	RateLimitPublicMode   string
-	RateLimitLimits       map[string]int
-	AdminAllowedOrigins   []string
-	LogLevel              string
-	FirebaseStorageBucket string
-	Port                  string
+	APIBaseURL              string
+	OfferTTL                time.Duration
+	GPSMinInterval          time.Duration
+	PresenceTimeout         time.Duration
+	ConsumerWakeWindow      time.Duration
+	ConsumerWakeShortWindow time.Duration
+	MatchRadiusKm           float64
+	MatchMaxOffers          int
+	AppCheckEnforce         string // "off" | "monitor" | "enforce"
+	RateLimitMode           string
+	RateLimitPublicMode     string
+	RateLimitLimits         map[string]int
+	AdminAllowedOrigins     []string
+	LogLevel                string
+	FirebaseStorageBucket   string
+	Port                    string
 
 	// LiveKit — mint de tokens + webhook (opcional: vacío = llamadas deshabilitadas)
 	LiveKitURL       string
@@ -129,6 +131,16 @@ func Load() (*Config, error) {
 	if c.PresenceTimeout, err = getDurSec("PRESENCE_TIMEOUT_SECONDS", 90); err != nil {
 		return nil, err
 	}
+	longWindow, err := getInt("CONSUMER_WAKE_WINDOW_SECONDS", 15)
+	if err != nil || longWindow < 1 || longWindow > 600 {
+		return nil, fmt.Errorf("config: CONSUMER_WAKE_WINDOW_SECONDS debe estar entre 1 y 600")
+	}
+	shortWindow, err := getInt("CONSUMER_WAKE_SHORT_WINDOW_SECONDS", 0)
+	if err != nil || shortWindow < 0 || shortWindow > 60 {
+		return nil, fmt.Errorf("config: CONSUMER_WAKE_SHORT_WINDOW_SECONDS debe estar entre 0 y 60")
+	}
+	c.ConsumerWakeWindow = time.Duration(longWindow) * time.Second
+	c.ConsumerWakeShortWindow = time.Duration(shortWindow) * time.Second
 	if c.MatchRadiusKm, err = getFloat("MATCH_RADIUS_KM", 15); err != nil {
 		return nil, err
 	}

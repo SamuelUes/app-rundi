@@ -127,6 +127,9 @@ class AccountLinkingService {
         message: error?.message,
         error,
       });
+      if (String(error?.code || '').toLowerCase().includes('recaptcha')) {
+        throw new Error(i18n.t('common.services.auth.phoneAuthService.errors.smsSecurityCheckFailed') as string);
+      }
       throw new Error(error?.message || this.tr('errors.sendCodeFailed'));
     }
 

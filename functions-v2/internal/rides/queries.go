@@ -41,6 +41,8 @@ type RideSummary struct {
 	MyRating           *int       `json:"rating,omitempty"`
 	RequestedAt        time.Time  `json:"requestedAt"`
 	CompletedAt        *time.Time `json:"completedAt,omitempty"`
+	// Pago del viaje (la fila única por uq_payments_one_per_ride; nil si aún no existe).
+	PrimaryPayment *RideDetailPayment `json:"primaryPayment,omitempty"`
 }
 
 const summaryCols = `r.id, r.firebase_ride_id, r.client_id, r.driver_id, r.follower_driver_id,
@@ -64,6 +66,16 @@ const summaryJoins = `
 	LEFT JOIN public.drivers d ON d.user_id = r.driver_id
 	LEFT JOIN public.users du ON du.id = r.driver_id`
 
+// paymentSummaryCols/paymentSummaryJoin — pago asociado al viaje en listados.
+// uq_payments_one_per_ride garantiza ≤1 fila viva por ride, basta LEFT JOIN.
+// No va en summaryCols: GetRideDetail ya carga pagos con su propia query.
+const paymentSummaryCols = `,
+	pay.id::text, pay.status::text, pay.amount, pay.tip, pay.commission, pay.total,
+	pay.payment_method::text, pay.paid_at`
+
+const paymentSummaryJoin = `
+	LEFT JOIN public.payments pay ON pay.ride_id = r.id AND pay.deleted_at IS NULL`
+
 // ListMyRides — historial del actor (client|driver|follower según ?role).
 func (s *Service) ListMyRides(ctx context.Context, uid, role, status string, limit int) ([]RideSummary, error) {
 	if limit <= 0 || limit > 100 {
@@ -79,7 +91,7 @@ func (s *Service) ListMyRides(ctx context.Context, uid, role, status string, lim
 		role = "client"
 		where = "r.client_id = $1"
 	}
-	q := `SELECT ` + summaryCols + ` FROM public.rides r` + summaryJoins + `
+	q := `SELECT ` + summaryCols + paymentSummaryCols + ` FROM public.rides r` + summaryJoins + paymentSummaryJoin + `
 		WHERE ` + where + ` AND r.deleted_at IS NULL`
 	args := []any{uid}
 	if status != "" {
@@ -112,6 +124,7 @@ type RideDetailParticipant struct {
 	Name          *string  `json:"name,omitempty"`
 	Email         *string  `json:"email,omitempty"`
 	Phone         *string  `json:"phone,omitempty"`
+	Photo         *string  `json:"photo,omitempty"`
 	LicenseNumber *string  `json:"licenseNumber,omitempty"`
 	Rating        *float64 `json:"rating,omitempty"`
 }
@@ -232,8 +245,8 @@ func (s *Service) GetRideDetail(ctx context.Context, rideID, uid, role string) (
 
 	var client RideDetailParticipant
 	if err := s.pool.QueryRow(ctx, `
-		SELECT id, name, email, phone FROM public.users WHERE id = $1`, d.ClientID).
-		Scan(&client.ID, &client.Name, &client.Email, &client.Phone); err == nil {
+		SELECT id, name, email, phone, profile_photo FROM public.users WHERE id = $1`, d.ClientID).
+		Scan(&client.ID, &client.Name, &client.Email, &client.Phone, &client.Photo); err == nil {
 		d.Client = &client
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
@@ -244,12 +257,13 @@ func (s *Service) GetRideDetail(ctx context.Context, rideID, uid, role string) (
 		var driverUUID *string
 		if err := s.pool.QueryRow(ctx, `
 			SELECT d.id::text, u.id, u.name, u.email, u.phone,
+			       COALESCE(d.profile_photo, u.profile_photo),
 			       d.license_number, d.average_rating
 			FROM public.drivers d
 			JOIN public.users u ON u.id = d.user_id
 			WHERE d.user_id = $1 AND d.deleted_at IS NULL`, *d.DriverID).
 			Scan(&driverUUID, &drv.ID, &drv.Name, &drv.Email, &drv.Phone,
-				&drv.LicenseNumber, &drv.Rating); err == nil {
+				&drv.Photo, &drv.LicenseNumber, &drv.Rating); err == nil {
 			d.Driver = &drv
 			if driverUUID != nil {
 				var v RideDetailVehicle
@@ -375,14 +389,31 @@ func scanSummaries(rows pgx.Rows) ([]RideSummary, error) {
 
 func scanSummary(row pgx.Row) (*RideSummary, error) {
 	var r RideSummary
+	var pay RideDetailPayment
+	var payID, payMethod *string
+	var payStatus *string
 	err := row.Scan(&r.ID, &r.FirebaseRideID, &r.ClientID, &r.DriverID, &r.FollowerID,
 		&r.Status, &r.RideType, &r.VehicleType, &r.PaymentType,
 		&r.EstimatedPrice, &r.FinalFare, &r.EstimatedDistance, &r.Passengers,
 		&r.HasMultipleStops, &r.WaypointsCount,
 		&r.OriginAddress, &r.DestinationAddress, &r.AllAddresses,
 		&r.ClientName, &r.DriverName, &r.DriverRating, &r.MyRating,
-		&r.RequestedAt, &r.CompletedAt)
-	return &r, err
+		&r.RequestedAt, &r.CompletedAt,
+		&payID, &payStatus, &pay.Amount, &pay.Tip, &pay.Commission, &pay.Total,
+		&payMethod, &pay.PaidAt)
+	if err != nil {
+		return nil, err
+	}
+	if payID != nil {
+		pay.ID = *payID
+		if payStatus != nil {
+			pay.Status = *payStatus
+		}
+		pay.PaymentMethod = payMethod
+		pay.FinalAmount = pay.Total
+		r.PrimaryPayment = &pay
+	}
+	return &r, nil
 }
 
 type LocationPoint struct {

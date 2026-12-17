@@ -85,8 +85,10 @@ func main() {
 	// otro wake o el tick. El claim es idempotente (lease + dedup por
 	// event_id), así que re-barrer es seguro. Un run ocioso hace una sola
 	// pasada vacía, igual que antes.
-	deadline := time.Now().Add(drainBudget)
+	started := time.Now()
+	deadline := started.Add(drainBudget)
 	var failed bool
+	var totalOutbox, totalPending, passes int
 	for {
 		n, sweepErr := sweep(ctx, pool, fsClient, fcmSender, notify, cfg, compSvc)
 		if sweepErr != nil {
@@ -102,6 +104,9 @@ func main() {
 		}
 		slog.Info("pending events done", "processed", pe)
 
+		passes++
+		totalOutbox += n
+		totalPending += pe
 		if n == 0 && pe == 0 {
 			break
 		}
@@ -111,6 +116,13 @@ func main() {
 			break
 		}
 	}
+	trigger := "wake"
+	if os.Getenv("CONSUMER_TRIGGER") == "tick" {
+		trigger = "tick"
+	}
+	slog.Info("consumer.run", "trigger", trigger, "idle", totalOutbox+totalPending == 0,
+		"outbox", totalOutbox, "pending_events", totalPending, "passes", passes,
+		"duration_ms", time.Since(started).Milliseconds(), "failed", failed)
 	if failed {
 		os.Exit(1)
 	}
@@ -445,6 +457,9 @@ func processPendingEventsWithHandler(ctx context.Context, c *firestore.Client, a
 			slog.Info("pending_events.backlog", "count_lower_bound", len(snaps), "oldest_age_seconds", oldestAge)
 		}
 		for _, s := range snaps {
+			if !pendingEventReady(s.Data(), time.Now()) {
+				continue
+			}
 			claim, err := claimPendingEvent(ctx, c, s.Ref)
 			if err != nil {
 				return processed, err

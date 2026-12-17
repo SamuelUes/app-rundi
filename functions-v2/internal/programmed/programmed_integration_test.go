@@ -622,6 +622,9 @@ func TestCreatePreservesFeaturesAndCleanupReleasesCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !regexp.MustCompile(`^[A-Za-z0-9]{20}$`).MatchString(id) {
+		t.Fatalf("programmed ride ID is not a Firestore auto ID: %q", id)
+	}
 	ref := client.Collection(col).Doc(id)
 	snap, err := ref.Get(ctx)
 	if err != nil {
@@ -1023,17 +1026,23 @@ func TestPromotionPersistsRouteAndRecovers(t *testing.T) {
 		RETURNING id::text`, serviceCode).Scan(&serviceID); err != nil {
 		t.Fatal(err)
 	}
-	ref := client.Collection(col).Doc(uuid.NewString())
-	if _, err := ref.Set(ctx, map[string]any{
-		"clientId": uid, "status": "client_confirmed", "clientConfirmed": true,
-		"scheduledAt": time.Now().Add(-time.Second).UnixMilli(), "estimatedPrice": 100.75,
+	svc := NewService(pool, client)
+	id, _, err := svc.Create(ctx, uid, map[string]any{
+		"scheduledAt": time.Now().Add(time.Hour).UnixMilli(), "estimatedPrice": 100.75,
 		"paymentMethod": "card", "estimatedDistance": 2345, "estimatedDuration": 456, "serviceId": serviceID,
 		"origin":      map[string]any{"lat": 12.14567, "lng": -86.24731, "address": "Origen"},
 		"destination": map[string]any{"lat": 12.15567, "lng": -86.25731, "address": "Destino"},
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	svc := NewService(pool, client)
+	if err := svc.Confirm(ctx, uid, id, "client", nil); err != nil {
+		t.Fatal(err)
+	}
+	ref := client.Collection(col).Doc(id)
+	if _, err := ref.Set(ctx, map[string]any{"scheduledAt": time.Now().Add(-time.Second).UnixMilli()}, firestore.MergeAll); err != nil {
+		t.Fatal(err)
+	}
 	if n, _, err := svc.Process(ctx, t.Name()); err != nil || n != 1 {
 		t.Fatalf("promotion: promoted=%d err=%v", n, err)
 	}
@@ -1046,6 +1055,10 @@ func TestPromotionPersistsRouteAndRecovers(t *testing.T) {
 	}
 	if lat != 12.14567 || lng != -86.24731 || price != 100.75 {
 		t.Fatalf("precision lost: lat=%v lng=%v price=%v", lat, lng, price)
+	}
+	resolvedID, err := rides.NewService(pool, client).ResolveRideID(ctx, id)
+	if err != nil || resolvedID != rideID {
+		t.Fatalf("resolve promoted Firestore ID: got %q, want %q, err=%v", resolvedID, rideID, err)
 	}
 	var payment, promotedService, dispatchService string
 	var distance, duration int

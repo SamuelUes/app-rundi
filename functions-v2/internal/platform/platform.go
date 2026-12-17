@@ -1,19 +1,18 @@
 // Package platform — misceláneos de plataforma: analytics events, log de
 // autenticación biométrica, códigos SMS, disponibilidad de región,
-// preflight/terms y tokens de compartir viaje (público).
+// preflight/terms y códigos opacos de compartir viaje.
 package platform
 
 import (
 	"context"
-	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
-	"strings"
 	"time"
 
 	firestore "cloud.google.com/go/firestore"
@@ -26,18 +25,20 @@ import (
 	"github.com/rundi/functions-v2/internal/fs"
 	"github.com/rundi/functions-v2/internal/geo"
 	"github.com/rundi/functions-v2/internal/outbox"
+	"github.com/rundi/functions-v2/internal/rideshare"
 )
 
 const termsVersion = "2024-01" // versión de términos preflight vigente
 
 type Service struct {
-	pool     *pgxpool.Pool
-	fs       *firestore.Client
-	shareKey []byte // secreto HMAC para tokens de share
+	pool *pgxpool.Pool
+	fs   *firestore.Client
 }
 
-func NewService(pool *pgxpool.Pool, fsClient *firestore.Client, shareSecret string) *Service {
-	return &Service{pool: pool, fs: fsClient, shareKey: []byte(shareSecret)}
+// NewService keeps the legacy secret argument for call-site compatibility;
+// persisted random share codes no longer rely on an HMAC secret.
+func NewService(pool *pgxpool.Pool, fsClient *firestore.Client, _ string) *Service {
+	return &Service{pool: pool, fs: fsClient}
 }
 
 // ---------- analytics_events ----------
@@ -255,16 +256,16 @@ func (s *Service) AcceptTerms(ctx context.Context, uid string) error {
 	return err
 }
 
-// ---------- ride share tokens (público, stateless HMAC) ----------
+// ---------- ride share codes ----------
 
 // shareUUIDRe — el path {rideId} puede llegar como rides.id (uuid SQL); si no
 // matchea, se trata como firebase_ride_id (doc vivo), igual que /v1/rides.
 var shareUUIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// CreateShareToken — createRideShareToken v1: token firmado liveDocId|exp|sig.
-func (s *Service) CreateShareToken(ctx context.Context, uid, rideID string, ttlHours int) (map[string]any, error) {
-	if len(s.shareKey) == 0 {
-		return nil, apperr.New(503, "share tokens no configurados")
+// CreateShareCode creates a random opaque code associated with a ride in SQL.
+func (s *Service) CreateShareCode(ctx context.Context, uid, rideID string, ttlHours int) (map[string]any, error) {
+	if s.fs == nil {
+		return nil, apperr.New(503, "tracking temporarily unavailable")
 	}
 	sqlID := rideID
 	if !shareUUIDRe.MatchString(rideID) {
@@ -277,80 +278,228 @@ func (s *Service) CreateShareToken(ctx context.Context, uid, rideID string, ttlH
 			return nil, err
 		}
 	}
-	// Solo participante del viaje puede compartirlo. El token firma el id del
-	// doc vivo (firebase_ride_id), que es el que consulta PublicTracking.
-	var liveID string
+	// SQL determines the live document id and assigned driver after checking
+	// that the caller participates in the ride.
+	var liveID, driverID string
 	err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE(firebase_ride_id, id::text) FROM public.rides
+		SELECT COALESCE(firebase_ride_id, id::text), COALESCE(driver_id, '')
+		FROM public.rides
 		WHERE id = $1::uuid
 			AND (client_id = $2 OR driver_id = $2 OR follower_driver_id = $2)`,
-		sqlID, uid).Scan(&liveID)
+		sqlID, uid).Scan(&liveID, &driverID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.ErrForbidden
 	}
 	if err != nil {
 		return nil, err
 	}
-	if ttlHours <= 0 || ttlHours > 168 {
-		ttlHours = 24
-	}
-	exp := time.Now().Add(time.Duration(ttlHours) * time.Hour).Unix()
-	body := fmt.Sprintf("%s|%d", liveID, exp)
-	mac := hmac.New(sha256.New, s.shareKey)
-	mac.Write([]byte(body))
-	token := base64.RawURLEncoding.EncodeToString([]byte(body)) + "." +
-		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return map[string]any{"token": token, "expiresAt": exp}, nil
-}
-
-// PublicTracking — getPublicRideTracking v1: valida token y devuelve la
-// proyección viva del viaje (REALTIME_trips_live).
-func (s *Service) PublicTracking(ctx context.Context, token string) (map[string]any, error) {
-	rideID, err := s.verifyShareToken(token)
+	identity, err := s.loadRideShareIdentity(ctx, driverID)
 	if err != nil {
 		return nil, err
 	}
-	snap, err := s.fs.Collection("REALTIME_trips_live").Doc(rideID).Get(ctx)
-	if err != nil {
-		return nil, apperr.New(404, "ride not found")
+	if ttlHours <= 0 || ttlHours > 168 {
+		ttlHours = 24
 	}
-	d := snap.Data()
-	return map[string]any{
-		"rideId":    rideID,
-		"status":    d["status"],
-		"driver":    d["driver"],
-		"location":  d["driverLocation"],
-		"updatedAt": d["updatedAt"],
-	}, nil
+	if _, err := s.pool.Exec(ctx, `DELETE FROM public.ride_share_codes WHERE expires_at <= NOW()`); err != nil {
+		return nil, err
+	}
+	if err := cleanupExpiredShareDocuments(ctx, s.fs); err != nil {
+		return nil, apperr.New(503, "could not clean expired ride shares")
+	}
+	var activeShares int
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(*) FROM public.ride_share_codes
+		WHERE ride_id = $1::uuid AND expires_at > NOW()`, sqlID).Scan(&activeShares); err != nil {
+		return nil, err
+	}
+	if activeShares >= 10 {
+		return nil, apperr.New(429, "too many active ride share codes")
+	}
+	expiresAt := time.Now().UTC().Add(time.Duration(ttlHours) * time.Hour)
+	for attempt := 0; attempt < 5; attempt++ {
+		code, err := newShareCode()
+		if err != nil {
+			return nil, fmt.Errorf("generate ride share code: %w", err)
+		}
+		hash := hashShareCode(code)
+		var insertedExpiry time.Time
+		err = s.pool.QueryRow(ctx, `
+			INSERT INTO public.ride_share_codes (code_hash, ride_id, expires_at)
+			VALUES ($1, $2::uuid, $3)
+			ON CONFLICT (code_hash) DO NOTHING
+			RETURNING expires_at`, hash, sqlID, expiresAt).Scan(&insertedExpiry)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := s.publishShareCode(ctx, code, liveID, driverID, identity, insertedExpiry); err != nil {
+			_, _ = s.pool.Exec(ctx,
+				`DELETE FROM public.ride_share_codes WHERE code_hash = $1`, hash)
+			return nil, err
+		}
+		return map[string]any{"code": code, "expiresAt": insertedExpiry.Unix()}, nil
+	}
+	return nil, fmt.Errorf("could not generate unique ride share code")
 }
 
-func (s *Service) verifyShareToken(token string) (string, error) {
-	if len(s.shareKey) == 0 {
-		return "", apperr.New(503, "share tokens no configurados")
+func (s *Service) loadRideShareIdentity(ctx context.Context, driverID string) (rideshare.PublicIdentity, error) {
+	var identity rideshare.PublicIdentity
+	if driverID == "" {
+		return identity, nil
 	}
-	parts := strings.Split(token, ".")
-	if len(parts) != 2 {
-		return "", apperr.New(400, "token inválido")
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(current_license.license_number, d.license_number, ''),
+		       COALESCE(active_vehicle.plate, '')
+		FROM public.drivers d
+		LEFT JOIN LATERAL (
+			SELECT dl.license_number
+			FROM public.driver_licenses dl
+			WHERE dl.driver_id = d.id AND dl.is_current = TRUE AND dl.deleted_at IS NULL
+			ORDER BY dl.updated_at DESC, dl.id DESC
+			LIMIT 1
+		) current_license ON TRUE
+		LEFT JOIN LATERAL (
+			SELECT v.plate
+			FROM public.vehicles v
+			WHERE v.driver_id = d.id AND v.is_active = TRUE AND v.deleted_at IS NULL
+			ORDER BY v.created_at DESC, v.id DESC
+			LIMIT 1
+		) active_vehicle ON TRUE
+		WHERE d.user_id = $1 AND d.deleted_at IS NULL`, driverID).
+		Scan(&identity.LicenseNumber, &identity.VehiclePlate)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return rideshare.PublicIdentity{}, nil
 	}
-	body, err := base64.RawURLEncoding.DecodeString(parts[0])
+	return identity, err
+}
+
+func (s *Service) publishShareCode(
+	ctx context.Context,
+	code, liveID, driverID string,
+	identity rideshare.PublicIdentity,
+	expiresAt time.Time,
+) error {
+	tripRef := s.fs.Collection(fs.ColTripsLive).Doc(liveID)
+	tripSnap, err := tripRef.Get(ctx)
+	if err != nil || !tripSnap.Exists() {
+		return apperr.New(503, "trip projection not available")
+	}
+	trip := tripSnap.Data()
+	status, _ := trip["status"].(string)
+	var location map[string]any
+	if driverID != "" && rideshareTrackable(status) {
+		locationSnap, err := tripRef.Collection("locations").Doc(driverID).Get(ctx)
+		if err != nil {
+			return apperr.New(503, "trip location temporarily unavailable")
+		}
+		if locationSnap.Exists() {
+			location = locationSnap.Data()
+		}
+	}
+
+	batch := s.fs.Batch()
+	batch.Set(s.fs.Collection(fs.ColRideShareCodes).Doc(code), map[string]any{
+		"liveId":   liveID,
+		"driverId": driverID,
+		"status":   status,
+		"publicIdentity": map[string]any{
+			"licenseNumber": identity.LicenseNumber,
+			"vehiclePlate":  identity.VehiclePlate,
+		},
+		"expiresAt": expiresAt,
+	})
+	batch.Set(s.fs.Collection(fs.ColPublicRideTracking).Doc(code),
+		rideshare.PublicDocument(trip, location, identity, expiresAt, time.Now()))
+	batch.Set(tripRef.Collection("publicShares").Doc(code), map[string]any{
+		"expiresAt": expiresAt,
+	})
+	if _, err := batch.Commit(ctx); err != nil {
+		return apperr.New(503, "could not publish ride tracking")
+	}
+	return nil
+}
+
+func rideshareTrackable(value any) bool {
+	status, _ := value.(string)
+	switch status {
+	case "accepted", "driver_on_route", "driver_arrived", "in_progress":
+		return true
+	default:
+		return false
+	}
+}
+
+func cleanupExpiredShareDocuments(ctx context.Context, client *firestore.Client) error {
+	for {
+		expired, err := client.Collection(fs.ColRideShareCodes).
+			Where("expiresAt", "<=", time.Now()).Limit(150).Documents(ctx).GetAll()
+		if err != nil {
+			return err
+		}
+		if len(expired) == 0 {
+			return nil
+		}
+		batch := client.Batch()
+		for _, share := range expired {
+			code := share.Ref.ID
+			liveID, _ := share.Data()["liveId"].(string)
+			batch.Delete(client.Collection(fs.ColPublicRideTracking).Doc(code))
+			if liveID != "" {
+				batch.Delete(client.Collection(fs.ColTripsLive).Doc(liveID).
+					Collection("publicShares").Doc(code))
+			}
+			batch.Delete(share.Ref)
+		}
+		if _, err := batch.Commit(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+func newShareCode() (string, error) {
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(random), nil
+}
+
+func hashShareCode(code string) string {
+	sum := sha256.Sum256([]byte(code))
+	return hex.EncodeToString(sum[:])
+}
+
+// PublicTracking resolves a code, then returns only public tracking fields.
+func (s *Service) PublicTracking(ctx context.Context, code string) (map[string]any, error) {
+	random, err := base64.RawURLEncoding.DecodeString(code)
+	if err != nil || len(code) != 22 || len(random) != 16 {
+		return nil, apperr.ErrNotFound
+	}
+	var exists int
+	err = s.pool.QueryRow(ctx, `
+		SELECT 1
+		FROM public.ride_share_codes sc
+		JOIN public.rides r ON r.id = sc.ride_id
+		WHERE sc.code_hash = $1 AND sc.expires_at > NOW()`, hashShareCode(code)).Scan(&exists)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.ErrNotFound
+	}
 	if err != nil {
-		return "", apperr.New(400, "token inválido")
+		return nil, err
 	}
-	mac := hmac.New(sha256.New, s.shareKey)
-	mac.Write(body)
-	expected, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || !hmac.Equal(expected, mac.Sum(nil)) {
-		return "", apperr.New(403, "token inválido")
+	if s.fs == nil {
+		return nil, apperr.New(503, "tracking temporarily unavailable")
 	}
-	bits := strings.Split(string(body), "|")
-	if len(bits) != 2 {
-		return "", apperr.New(400, "token inválido")
+	snap, err := s.fs.Collection(fs.ColPublicRideTracking).Doc(code).Get(ctx)
+	if err != nil {
+		return nil, apperr.New(503, "tracking temporarily unavailable")
 	}
-	exp, err := strconv.ParseInt(bits[1], 10, 64)
-	if err != nil || time.Now().Unix() > exp {
-		return "", apperr.New(403, "token expirado")
+	if !snap.Exists() {
+		return nil, apperr.ErrNotFound
 	}
-	return bits[0], nil
+	return snap.Data(), nil
 }
 
 var _ = errors.Is

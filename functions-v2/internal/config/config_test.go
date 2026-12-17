@@ -29,6 +29,24 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.Region != "us-central1" {
 		t.Errorf("REGION default=%q want us-central1 (Firestore location)", cfg.Region)
 	}
+	if cfg.ConsumerWakeWindow.Seconds() != 15 || cfg.ConsumerWakeShortWindow != 0 {
+		t.Errorf("wake windows = %v / %v", cfg.ConsumerWakeWindow, cfg.ConsumerWakeShortWindow)
+	}
+}
+
+func TestLoadConsumerWakeWindows(t *testing.T) {
+	t.Setenv("GCP_PROJECT_ID", "p")
+	t.Setenv("INSTANCE_CONNECTION_NAME", "p:r:i")
+	t.Setenv("CONSUMER_WAKE_WINDOW_SECONDS", "30")
+	t.Setenv("CONSUMER_WAKE_SHORT_WINDOW_SECONDS", "3")
+	cfg, err := Load()
+	if err != nil || cfg.ConsumerWakeWindow.Seconds() != 30 || cfg.ConsumerWakeShortWindow.Seconds() != 3 {
+		t.Fatalf("invalid config: %+v %v", cfg, err)
+	}
+	t.Setenv("CONSUMER_WAKE_WINDOW_SECONDS", "0")
+	if _, err := Load(); err == nil {
+		t.Fatal("zero long window must be rejected")
+	}
 }
 
 func TestLoad_InvalidAppCheckMode(t *testing.T) {

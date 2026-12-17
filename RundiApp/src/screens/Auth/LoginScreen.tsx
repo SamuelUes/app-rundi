@@ -515,9 +515,9 @@ const createStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     elevation: 2,
   },
   alternativeButtonText: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '600',
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
   },
   card: {
     width: '100%',

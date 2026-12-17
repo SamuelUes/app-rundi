@@ -166,7 +166,9 @@ func main() {
 		r.Use(middleware.Auth(app))
 		r.Use(middleware.RateLimit(rateStore, cfg.RateLimitMode, false, cfg.RateLimitLimits))
 		r.Route("/v1/rides", func(r chi.Router) {
-			wakeNow(r)
+			if taskProducer != nil {
+				r.Use(middleware.WakeConsumerOnMutationExcept(taskProducer.WakeConsumer, middleware.SkipRideTelemetry))
+			}
 			ridesHandler := rides.NewHandler(rides.NewService(pool, fsClient))
 			r.Mount("/", ridesHandler.Routes())
 		})
@@ -219,7 +221,9 @@ func main() {
 			r.Mount("/", chats.NewHandler(chats.NewService(pool, fsClient)).Routes())
 		})
 		r.Route("/v1/client-events", func(r chi.Router) {
-			wakeNow(r)
+			if taskProducer != nil {
+				r.Use(middleware.WakeConsumerOnMutation(taskProducer.WakeConsumerShort))
+			}
 			r.Mount("/", clientevents.NewHandler(pool, fsClient).Routes())
 		})
 		r.Route("/v1/calls", func(r chi.Router) {

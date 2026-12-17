@@ -1075,6 +1075,7 @@ const common = {
                 invalidPhoneNumber: 'El número de teléfono no es válido. Verifica el formato internacional.',
                 smsTooManyRequests: 'Solicitaste demasiados códigos. Espera antes de intentarlo de nuevo.',
                 smsQuotaExceeded: 'Se alcanzó la cuota de envío de SMS. Intenta más tarde.',
+                smsSecurityCheckFailed: 'No pudimos completar la verificación de seguridad. Intenta más tarde o contacta a soporte.',
                 smsNetworkError: 'No pudimos conectarnos para enviar el SMS. Revisa tu conexión.',
                 noActiveVerification: 'No hay verificación activa. Solicita un nuevo código.',
                 codeLength: 'Ingresa el código de 6 dígitos de tu SMS.',
@@ -1091,6 +1092,7 @@ const common = {
           notificationService: {
             channels: {
               default: 'Notificaciones de Rundi',
+              chat: 'Mensajes de chat',
               activeRide: 'Viaje activo',
             },
             newRide: {

@@ -192,11 +192,7 @@ const ProgrammedRidePromptOverlay: React.FC<Props> = ({ role }) => {
     snoozePrompt(dismissed);
     setCurrentPrompt(null);
 
-    // Fallback persistente: el viaje sigue esperando confirmación y el toast
-    // queda como vía para confirmarlo sin reabrir el modal (no se solapa con
-    // el overlay — solo aparece al descartarlo).
-    const isClient = dismissed.type === 'client';
-    if (!isClient && dismissed.data?.driverInvitation) {
+    if (dismissed.type === 'driver' && dismissed.data?.driverInvitation) {
       alertService.showConfirmAlert(
         t('client.programmedRides.inviteDriverTitle'),
         t('client.programmedRides.inviteDeferred'),
@@ -205,25 +201,8 @@ const ProgrammedRidePromptOverlay: React.FC<Props> = ({ role }) => {
         t('client.programmedRides.reviewInvite'),
         t('shared.preflight.programmedRide.notNowButton'),
       );
-      return;
     }
-    alertService.showConfirmAlert(
-      isClient
-        ? t('shared.preflight.programmedRide.promptTitle')
-        : t('shared.preflight.programmedRide.driverPromptTitle'),
-      t('shared.preflight.programmedRide.toastFallbackBody'),
-      () => {
-        if (dismissed.type === 'client') {
-          handleConfirmClient(dismissed);
-        } else {
-          handleConfirmDriver(dismissed);
-        }
-      },
-      undefined,
-      t('shared.preflight.programmedRide.confirmButton'),
-      t('shared.preflight.programmedRide.notNowButton'),
-    );
-  }, [currentPrompt, snoozePrompt, t, handleConfirmClient, handleConfirmDriver]);
+  }, [currentPrompt, snoozePrompt, t]);
 
   const handleContinue = useCallback(() => {
     if (!currentPrompt) {

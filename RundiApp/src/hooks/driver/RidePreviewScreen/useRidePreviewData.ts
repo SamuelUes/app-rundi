@@ -6,6 +6,7 @@ import alertService from '../../../services/notification/alertService';
 import proximityService from '../../../services/ride/proximityService';
 import { extractRequestedFeatureCodes } from '../../../utils/ride/rideFeatureLabels';
 import { matchesRidePreviewOffer, mergeRidePreviewOffer } from '../../../utils/ride/ridePreviewOfferSnapshot';
+import { resolveCancellationReason } from '../../../utils/ride/cancellationReason';
 
 export interface RideLocation {
   lat: number;
@@ -132,7 +133,9 @@ export function useRidePreviewData(
       const normalizedStatus = String(data.status || '').toLowerCase();
       if ((normalizedStatus === 'canceled' || normalizedStatus === 'cancelled') && !cancellationHandledRef.current) {
         cancellationHandledRef.current = true;
-        const reason = data.cancelReason || t('driver.ridePreview.alerts.canceledOtherReason');
+        const reason = data.cancelReason
+          ? resolveCancellationReason(data.cancelReason, (key) => t(key))
+          : t('driver.ridePreview.alerts.canceledOtherReason');
         alertService.showInfoAlert(t('driver.ridePreview.alerts.canceledTitle'), reason);
         markDismissed(ride.id)
           .catch((error) => console.warn('[useRidePreviewData] Error al descartar:', error))

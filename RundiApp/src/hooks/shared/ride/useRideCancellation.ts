@@ -73,7 +73,20 @@ export function useRideCancellation({
             alertService.showErrorAlert(result.message || cancelErrorLabel);
           }
         } catch (error: any) {
-          alertService.showErrorAlert(error?.message || cancelErrorLabel);
+          if (error?.response?.status === 409) {
+            try {
+              const latestRide = await ridesService.getRideDetails(rideId);
+              if (latestRide.status === 'canceled') {
+                onSuccess();
+              } else {
+                alertService.showInfoAlert(cannotCancelTitle, cannotCancelMessage);
+              }
+            } catch {
+              alertService.showInfoAlert(cannotCancelTitle, cannotCancelMessage);
+            }
+          } else {
+            alertService.showErrorAlert(error?.message || cancelErrorLabel);
+          }
         } finally {
           resetCancelAnimation();
         }

@@ -1,6 +1,20 @@
 {
   "indexes": [
     {
+      "collectionGroup": "SYSTEM_ride_share_codes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "liveId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "expiresAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "REALTIME_driver_offers",
       "queryScope": "COLLECTION",
       "fields": [
@@ -358,6 +372,38 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "SYSTEM_ride_share_codes",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "REALTIME_public_ride_tracking",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "publicShares",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        }
+      ]
+    },
     {
       "collectionGroup": "REALTIME_drivers_live",
       "fieldPath": "lastSeen",

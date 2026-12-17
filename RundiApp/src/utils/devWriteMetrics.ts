@@ -41,7 +41,10 @@ type RideTrackingStage =
   | 'tracking_already_active' | 'tracking_started' | 'tracking_fallback' | 'tracking_setup_failed'
   | 'trip_auth_ready' | 'trip_no_auth' | 'trip_no_location'
   | 'trip_write_start' | 'trip_id_resolved' | 'trip_write_skipped'
-  | 'trip_write_confirmed' | 'trip_write_failed';
+  | 'trip_write_confirmed' | 'trip_write_failed'
+  | 'public_share_sync_start' | 'public_share_sync_not_driver'
+  | 'public_share_sync_no_codes' | 'public_share_sync_confirmed'
+  | 'public_share_sync_failed';
 
 export function devRideTrackingStage(stage: RideTrackingStage): void {
   if (__DEV__) console.log('[Ride tracking diagnostic]', { stage });

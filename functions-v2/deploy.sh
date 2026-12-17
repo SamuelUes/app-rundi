@@ -178,8 +178,12 @@ do_setup() {
   gcloud tasks queues create "$TASKS_QUEUE" --location="$REGION" 2>/dev/null || true
   gcloud tasks queues add-iam-policy-binding "$TASKS_QUEUE" --location="$REGION" \
     --member="serviceAccount:$API_SA" --role=roles/cloudtasks.enqueuer --quiet >/dev/null
+  gcloud tasks queues add-iam-policy-binding "$TASKS_QUEUE" --location="$REGION" \
+    --member="serviceAccount:$WORKER_SA" --role=roles/cloudtasks.enqueuer --quiet >/dev/null
   gcloud iam service-accounts add-iam-policy-binding "$TASKS_SA" \
     --member="serviceAccount:$API_SA" --role=roles/iam.serviceAccountUser --quiet >/dev/null
+  gcloud iam service-accounts add-iam-policy-binding "$TASKS_SA" \
+    --member="serviceAccount:$WORKER_SA" --role=roles/iam.serviceAccountUser --quiet >/dev/null
   PNUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
   gcloud iam service-accounts add-iam-policy-binding "$TASKS_SA" \
     --member="serviceAccount:service-$PNUM@gcp-sa-cloudtasks.iam.gserviceaccount.com" \
@@ -201,7 +205,7 @@ do_api() {
     --add-cloudsql-instances="$CONN" \
     --allow-unauthenticated \
     --min-instances=0 --max-instances=10 --concurrency=80 \
-    --set-env-vars="$(base_env);ADMIN_ALLOWED_ORIGINS=${ADMIN_ALLOWED_ORIGINS:-}" \
+    --set-env-vars="$(base_env);ADMIN_ALLOWED_ORIGINS=${ADMIN_ALLOWED_ORIGINS:-};CONSUMER_WAKE_WINDOW_SECONDS=${CONSUMER_WAKE_WINDOW_SECONDS:-15};CONSUMER_WAKE_SHORT_WINDOW_SECONDS=${CONSUMER_WAKE_SHORT_WINDOW_SECONDS:-0}" \
     $(secrets_arg)
   API_URL=$(gcloud run services describe rundi-api --region="$REGION" \
     --format='value(status.url)')
@@ -220,7 +224,13 @@ do_jobs() {
     --image "$REGION-docker.pkg.dev/$PROJECT/$REPO/consumer:latest" \
     --region="$REGION" --service-account="$WORKER_SA" \
     --set-cloudsql-instances="$CONN" --max-retries=0 \
-    --set-env-vars="$(base_env)" \
+    --set-env-vars="$(base_env);CONSUMER_TRIGGER=wake" \
+    $(secrets_arg)
+  gcloud run jobs deploy "rundi-consumer-tick" \
+    --image "$REGION-docker.pkg.dev/$PROJECT/$REPO/consumer:latest" \
+    --region="$REGION" --service-account="$WORKER_SA" \
+    --set-cloudsql-instances="$CONN" --max-retries=0 \
+    --set-env-vars="$(base_env);CONSUMER_TRIGGER=tick" \
     $(secrets_arg)
   gcloud run jobs deploy "rundi-scheduler" \
     --image "$REGION-docker.pkg.dev/$PROJECT/$REPO/scheduler:latest" \
@@ -250,7 +260,7 @@ do_jobs() {
       --member="serviceAccount:${CLOUD_TASKS_SA_EMAIL:-$API_SA}" \
       --role=roles/run.invoker --region="$REGION" --quiet >/dev/null
   done
-  for j in consumer scheduler programmed maintenance; do
+  for j in consumer consumer-tick scheduler programmed maintenance; do
     gcloud run jobs add-iam-policy-binding "rundi-$j" \
       --member="serviceAccount:$SCHED_SA" --role=roles/run.invoker \
       --region="$REGION" --quiet >/dev/null
@@ -268,12 +278,12 @@ do_jobs() {
   # audience custom es para invocar servicios propios (Cloud Run services).
   gcloud scheduler jobs create http rundi-consumer-tick \
     --location="$REGION" --schedule="$CONSUMER_TICK_SCHEDULE" \
-    --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT/jobs/rundi-consumer:run" \
+    --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT/jobs/rundi-consumer-tick:run" \
     --http-method=POST \
     --oauth-service-account-email="$SCHED_SA" 2>/dev/null \
     || gcloud scheduler jobs update http rundi-consumer-tick \
       --location="$REGION" --schedule="$CONSUMER_TICK_SCHEDULE" \
-      --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT/jobs/rundi-consumer:run" \
+      --uri="https://$REGION-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT/jobs/rundi-consumer-tick:run" \
       --http-method=POST --oauth-service-account-email="$SCHED_SA"
   gcloud scheduler jobs create http rundi-scheduler-tick \
     --location="$REGION" --schedule="$SCHEDULER_TICK_SCHEDULE" \

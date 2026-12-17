@@ -12,7 +12,6 @@ interface SearchRideSummaryProps {
   rideComment: string;
   checkingDrivers: boolean;
   driversAvailable: boolean | null;
-  isPeakHour?: boolean;
   colors: any;
   onSetPaymentMethod: (method: PaymentMethod) => void;
   onSetRideComment: (value: string) => void;
@@ -27,7 +26,6 @@ export function SearchRideSummary({
   rideComment,
   checkingDrivers,
   driversAvailable,
-  isPeakHour = false,
   colors,
   onSetPaymentMethod,
   onSetRideComment,
@@ -79,19 +77,6 @@ export function SearchRideSummary({
           </View>
         </TouchableOpacity>
       </View>
-
-
-      {isPeakHour ? (
-        <View style={styles.summaryAvailabilityRow}>
-          <RideIcon name="time-outline" size={14} color={colors.warning || '#ffa726'} />
-          <Text
-            style={[styles.summaryAvailabilityText, { color: colors.warning || '#ffa726' }]}
-            numberOfLines={2}
-          >
-            {tr('summary.peakHourNotice')}
-          </Text>
-        </View>
-      ) : null}
 
       <View style={styles.summaryRow}>
         <RideIcon name="chatbubble-outline" size={20} color={metaColor} />

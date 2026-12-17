@@ -528,10 +528,11 @@ const createStyles = (colors: any, isDark: boolean) =>
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: 12,
+      backgroundColor: '#FFFFFF',
     },
     alternativeButtonText: {
-      color: colors.text,
-      fontSize: 14,
+      color: '#000000',
+      fontSize: 16,
       fontWeight: '600',
     },
     container: {

@@ -4,7 +4,7 @@
  * Reutiliza la lógica de PhoneVerificationScreen pero para login en lugar de registro
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -74,6 +74,7 @@ export default function PhoneVerificationLoginScreen({ navigation, route }: any)
   const [attempts, setAttempts] = useState(0);
   const [editingPhone, setEditingPhone] = useState(false);
   const MAX_ATTEMPTS = 3;
+  const allowExitRef = useRef(false);
 
   const handlePhoneDigitsChange = (localDigits: string) => {
     setPhoneDigits(localDigits);
@@ -111,6 +112,27 @@ export default function PhoneVerificationLoginScreen({ navigation, route }: any)
       return () => clearTimeout(timer);
     }
   }, [timeLeft]);
+
+  // Salir de la pantalla descarta el OTP: pedir confirmación (botón back, gesto iOS, back físico Android)
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (e: any) => {
+      if (allowExitRef.current) return;
+      e.preventDefault();
+      alertService.showConfirmAlert(
+        t('authScreens.phoneVerificationLogin.exitConfirm.title'),
+        t('authScreens.phoneVerificationLogin.exitConfirm.message'),
+        () => {
+          allowExitRef.current = true;
+          navigation.dispatch(e.data.action);
+        },
+        undefined,
+        t('authScreens.phoneVerificationLogin.exitConfirm.confirm'),
+        undefined,
+        true,
+      );
+    });
+    return unsubscribe;
+  }, [navigation, t]);
 
   const handleVerifyCode = async () => {
     if (!code || code.length !== 6) {
@@ -165,11 +187,13 @@ export default function PhoneVerificationLoginScreen({ navigation, route }: any)
             },
             {
               text: t('authScreens.login.accountNotFound.confirm'),
-              onPress: () =>
+              onPress: () => {
+                allowExitRef.current = true;
                 navigation.navigate('RegisterNew', {
                   phone: normalizedPhone,
                   phoneVerified: true,
-                }),
+                });
+              },
             },
           ],
         );
@@ -187,6 +211,7 @@ export default function PhoneVerificationLoginScreen({ navigation, route }: any)
         idToken
       );
 
+      allowExitRef.current = true;
       alertService.showSuccessAlert(
         t('authScreens.phoneVerificationLogin.alerts.successTitle'),
         t('authScreens.phoneVerificationLogin.alerts.successMessage'),

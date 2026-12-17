@@ -22,9 +22,10 @@ import (
 
 // Producer encola HTTP tasks hacia los handlers del propio servicio API.
 type Producer struct {
-	client    *cloudtasks.Client
-	cfg       *config.Config
-	coalescer wakeCoalescer
+	client         *cloudtasks.Client
+	cfg            *config.Config
+	coalescer      wakeCoalescer
+	shortCoalescer wakeCoalescer
 }
 
 func NewProducer(ctx context.Context, cfg *config.Config) (*Producer, error) {
@@ -72,12 +73,28 @@ const wakeWindow = 15 * time.Second
 // Las rutas sensibles a latencia (rides/dispatch, calls, client-events,
 // poke) usan WakeConsumer inmediato.
 func (p *Producer) WakeConsumerCoalesced(ctx context.Context) error {
+	window := p.cfg.ConsumerWakeWindow
+	if window <= 0 {
+		window = wakeWindow
+	}
+	return p.wakeWindowed(ctx, &p.coalescer, "consumer-wake", window)
+}
+
+func (p *Producer) WakeConsumerShort(ctx context.Context) error {
+	if p.cfg.ConsumerWakeShortWindow <= 0 {
+		return p.WakeConsumer(ctx)
+	}
+	return p.wakeWindowed(ctx, &p.shortCoalescer, "consumer-wake-short", p.cfg.ConsumerWakeShortWindow)
+}
+
+func (p *Producer) wakeWindowed(ctx context.Context, coalescer *wakeCoalescer, prefix string, window time.Duration) error {
 	if p.cfg.ProjectID == "" || p.cfg.Region == "" || p.cfg.CloudTasksQueue == "" || p.cfg.CloudTasksSAEmail == "" {
 		return fmt.Errorf("consumer wake-up: incomplete Cloud Tasks configuration")
 	}
-	win := time.Now().Unix() / int64(wakeWindow/time.Second)
-	return p.coalescer.Do(win, func() error {
-		req, err := consumerCoalescedRequest(p.cfg, win)
+	seconds := int64(window / time.Second)
+	win := time.Now().Unix() / seconds
+	return coalescer.Do(win, func() error {
+		req, err := consumerWindowRequest(p.cfg, prefix, win, seconds)
 		if err != nil {
 			return err
 		}
@@ -94,10 +111,14 @@ func (p *Producer) WakeConsumerCoalesced(ctx context.Context) error {
 // consumerCoalescedRequest — task nombrado consumer-wake-{window} programado
 // para el fin de la ventana (ejecuta rundi-consumer igual que el wake inmediato).
 func consumerCoalescedRequest(cfg *config.Config, win int64) (*cloudtaskspb.CreateTaskRequest, error) {
+	return consumerWindowRequest(cfg, "consumer-wake", win, int64(wakeWindow/time.Second))
+}
+
+func consumerWindowRequest(cfg *config.Config, prefix string, win, seconds int64) (*cloudtaskspb.CreateTaskRequest, error) {
 	queuePath := fmt.Sprintf("projects/%s/locations/%s/queues/%s",
 		cfg.ProjectID, cfg.Region, cfg.CloudTasksQueue)
-	name := fmt.Sprintf("%s/tasks/consumer-wake-%d", queuePath, win)
-	schedule := timestamppb.New(time.Unix((win+1)*int64(wakeWindow/time.Second), 0))
+	name := fmt.Sprintf("%s/tasks/%s-%d-%d", queuePath, prefix, seconds, win)
+	schedule := timestamppb.New(time.Unix((win+1)*seconds, 0))
 	return jobRunRequest(cfg, queuePath, name, "rundi-consumer", schedule)
 }
 

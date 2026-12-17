@@ -301,6 +301,7 @@ export default function SearchRideScreenNewDesign({ navigation, route }: any) {
     defaultLabels.locationFallback,
     tr('labels.noResults'),
     tr('search.error'),
+    defaultLabels.currentLocation,
   );
 
   const bottomPanelAnim = useRef(new Animated.Value(0)).current;
@@ -911,12 +912,24 @@ export default function SearchRideScreenNewDesign({ navigation, route }: any) {
       (sheetHeight.value - collapsedSheetHeight) / Math.max(expandedSheetHeight - collapsedSheetHeight, 1);
     return { opacity: interpolate(progress, [0, 0.3], [1, 0], Extrapolation.CLAMP) };
   });
+  // Aviso de hora pico: pestaña anclada al borde superior del sheet. Sigue la
+  // altura del sheet durante el arrastre y se desvanece al acercarse a pantalla completa.
+  const peakNoticeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      sheetHeight.value,
+      [expandedSheetHeight, expandedSheetHeight + (fullSheetHeight - expandedSheetHeight) * 0.4],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+    transform: [{ translateY: -sheetHeight.value }],
+  }));
 
   const bottomPanelTranslate = useMemo(
     () => bottomPanelAnim.interpolate({ inputRange: [0, 1], outputRange: [fullSheetHeight + 60, 0] }),
     [bottomPanelAnim, fullSheetHeight],
   );
   const isLocationLoading = manualOriginLoading || manualDestinationLoading || extraStopSelectionLoading;
+  const peakHourActive = (priceBreakdown?.isPeakHour ?? isPeakHour(calculationAt)) === true;
 
   useEffect(() => {
     if (isLocationLoading) {
@@ -1064,6 +1077,24 @@ export default function SearchRideScreenNewDesign({ navigation, route }: any) {
       </Animated.View>
 
       <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, rideTransition.bottomStyle]}>
+      {peakHourActive ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { transform: [{ translateY: bottomPanelTranslate }], opacity: bottomPanelAnim },
+          ]}
+        >
+          <Reanimated.View style={[styles.peakNoticeAnchor, peakNoticeStyle]}>
+            <View style={styles.peakNoticeTab}>
+              <RideIcon name="trending-up" size={14} color={colors.warning || '#ffa726'} />
+              <Text style={styles.peakNoticeText} numberOfLines={2}>
+                {tr('summary.peakHourNotice')}
+              </Text>
+            </View>
+          </Reanimated.View>
+        </Animated.View>
+      ) : null}
       <Animated.View
         pointerEvents={bottomPanelReady ? 'auto' : 'none'}
         style={[styles.bottomPanel, { transform: [{ translateY: bottomPanelTranslate }], opacity: bottomPanelAnim }]}
@@ -1144,7 +1175,6 @@ export default function SearchRideScreenNewDesign({ navigation, route }: any) {
                       rideComment={rideComment}
                       checkingDrivers={checkingDrivers}
                       driversAvailable={driversAvailable}
-                      isPeakHour={priceBreakdown?.isPeakHour ?? isPeakHour(calculationAt)}
                       colors={colors}
                       onSetPaymentMethod={setPaymentMethod}
                       onSetRideComment={setRideComment}
@@ -1437,6 +1467,39 @@ function createStyles(colors: any, isDark: boolean = false) {
       bottom: 0,
       left: 0,
       backgroundColor: cardBg,
+    },
+    // Pestaña de hora pico: misma superficie que el sheet y borde inferior plano,
+    // se lee como una continuación del panel y no como un elemento flotante.
+    peakNoticeAnchor: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      alignItems: 'center',
+    },
+    peakNoticeTab: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      maxWidth: '84%',
+      paddingHorizontal: 14,
+      paddingTop: 8,
+      paddingBottom: 12,
+      borderTopLeftRadius: 14,
+      borderTopRightRadius: 14,
+      backgroundColor: cardBg,
+      borderWidth: isDark ? StyleSheet.hairlineWidth : 0,
+      borderBottomWidth: 0,
+      borderColor: borderColor,
+      boxShadow: '0px -4px 10px rgba(0, 0, 0, 0.12)',
+      elevation: 12,
+    },
+    peakNoticeText: {
+      flexShrink: 1,
+      fontSize: 12,
+      lineHeight: 15,
+      fontWeight: '700',
+      color: colors.warning || '#ffa726',
     },
     formScroll: { flexGrow: 0, flexShrink: 1 },
     formContent: { paddingBottom: 16, paddingHorizontal: 4, gap: 12 },

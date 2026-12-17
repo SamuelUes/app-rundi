@@ -47,7 +47,7 @@ test('saves the snapped coordinates and shows the place name', async () => {
   const { move, save, result, restore } = setup(jest.fn().mockResolvedValue(allowed), jest.fn().mockResolvedValue(place));
   move(first);
   await act(async () => { jest.advanceTimersByTime(900); });
-  expect(save).toHaveBeenCalledWith({ latitude: place.latitude, longitude: place.longitude }, 'Address', expect.any(Object));
+  expect(save).toHaveBeenCalledWith({ latitude: place.latitude, longitude: place.longitude }, 'Parque', expect.any(Object));
   expect(restore).toHaveBeenCalledWith({ latitude: place.latitude, longitude: place.longitude });
   expect(result.current.selectedPlaceName).toBe('Parque');
   expect(result.current.selectedPlaceId).toBe('place');

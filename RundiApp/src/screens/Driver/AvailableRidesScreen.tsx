@@ -43,6 +43,7 @@ import { isUnauthenticatedError } from '../../utils/firebase/firebaseAuthReady';
 import { ArrivalVehiclePhotoModal } from '../../components/driver/DesignatedCrew/ArrivalVehiclePhotoModal';
 import { useArrivalPhotoGate } from '../../hooks/driver/shared/useArrivalPhotoGate';
 import { withAlpha } from '../../utils/format/colors';
+import { useIsDark } from '@/stores';
 
 const SCREEN_ENTRY_WINDOW_MS = 3000;
 let screenEntryCountInWindow = 0;
@@ -779,7 +780,7 @@ export default function AvailableRidesScreeNewDesign({ navigation }: any) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create({ 
   container: {
     flex: 1,
   },
@@ -1286,7 +1287,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderWidth: 1,
+    borderWidth: 0.1,
     boxShadow: '0px 10px 14px rgba(0, 0, 0, 0.24)',
     elevation: 10,
   },
@@ -1311,7 +1312,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   assignInputWrap: {
-    borderWidth: 1,
+    borderWidth: 0.1,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingTop: 7,
@@ -1341,8 +1342,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   assignCancelButton: {
-    borderWidth: 1,
-    backgroundColor: 'transparent',
+    borderWidth: 0.1,
+    backgroundColor: '#e25454',
   },
   assignActionText: {
     fontWeight: '800',

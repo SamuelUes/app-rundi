@@ -162,7 +162,11 @@ export function useMapPinInteraction(
         return;
       }
 
-      const finalAddress = address || resolveAddressText(location.latitude, location.longitude);
+      // Si el pin se snappeó a un lugar sugerido, guardar su nombre (lo que
+      // ve el usuario en la burbuja) como etiqueta — así el origen en
+      // SearchRide muestra "Optica Pereira" y no la dirección geocodificada.
+      const finalAddress =
+        place?.name?.trim() || address || resolveAddressText(location.latitude, location.longitude);
       savingRef.current = true;
       startedSaving = true;
       setIsSavingLocation(true);

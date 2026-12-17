@@ -18,6 +18,22 @@ const (
 	pendingEventMaxAttempts = 5
 )
 
+func pendingEventBackoff(failures int64) time.Duration {
+	if failures < 1 {
+		return 0
+	}
+	return min(5*time.Second<<min(failures-1, 6), 5*time.Minute)
+}
+
+func pendingEventReady(data map[string]any, now time.Time) bool {
+	for _, key := range []string{"processingLeaseUntil", "nextAttemptAt"} {
+		if until, ok := data[key].(time.Time); ok && until.After(now) {
+			return false
+		}
+	}
+	return true
+}
+
 type pendingClaim struct {
 	token    string
 	data     map[string]any
@@ -43,7 +59,7 @@ func claimPendingEvent(ctx context.Context, c *firestore.Client, ref *firestore.
 		if data["status"] != "pending" {
 			return nil
 		}
-		if until, ok := data["processingLeaseUntil"].(time.Time); ok && until.After(time.Now()) {
+		if !pendingEventReady(data, time.Now()) {
 			return nil
 		}
 		processed, err := tx.Get(c.Collection(fs.ColProcessedEvents).Doc(ref.ID))
@@ -90,7 +106,8 @@ func finishPendingEvent(ctx context.Context, c *firestore.Client, ref *firestore
 			failures := claim.failures + 1
 			updates = append(updates,
 				firestore.Update{Path: "lastError", Value: applyErr.Error()},
-				firestore.Update{Path: "processingFailures", Value: failures})
+				firestore.Update{Path: "processingFailures", Value: failures},
+				firestore.Update{Path: "nextAttemptAt", Value: time.Now().Add(pendingEventBackoff(failures))})
 			if failures >= pendingEventMaxAttempts {
 				updates = append(updates,
 					firestore.Update{Path: "status", Value: "failed"},
@@ -100,7 +117,8 @@ func finishPendingEvent(ctx context.Context, c *firestore.Client, ref *firestore
 		}
 		updates = append(updates,
 			firestore.Update{Path: "status", Value: "processed"},
-			firestore.Update{Path: "lastError", Value: firestore.Delete})
+			firestore.Update{Path: "lastError", Value: firestore.Delete},
+			firestore.Update{Path: "nextAttemptAt", Value: firestore.Delete})
 		if err := tx.Set(c.Collection(fs.ColProcessedEvents).Doc(ref.ID), map[string]any{
 			"eventType":   data["eventType"],
 			"aggregateId": data["aggregateId"],

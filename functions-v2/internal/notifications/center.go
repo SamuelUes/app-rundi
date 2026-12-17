@@ -71,8 +71,8 @@ var catalog = map[Type]catalogEntry{
 	RideCanceledClient:  {"ride_canceled_client", fcm.DefaultChannel, 2 * time.Minute, "ride", "Viaje cancelado", "Tu solicitud de viaje fue cancelada."},
 	RideCanceledDriver:  {"ride_canceled_driver", fcm.DefaultChannel, 2 * time.Minute, "ride", "Viaje cancelado", "El cliente canceló la solicitud antes de iniciar el viaje."},
 	RideLiveUpdate:      {"", fcm.ActiveRideChannel, 15 * time.Minute, "live-ride", "", ""}, // i18n por substatus
-	ChatMessage:         {"chat_message", fcm.DefaultChannel, 2 * time.Minute, "chat", "Nuevo mensaje", "Tienes un mensaje nuevo."},
-	SupportChat:         {"support_chat", fcm.DefaultChannel, 2 * time.Minute, "support", "Soporte", "Nuevo mensaje de soporte."},
+	ChatMessage:         {"chat_message", fcm.ChatChannel, 2 * time.Minute, "chat", "Nuevo mensaje", "Tienes un mensaje nuevo."},
+	SupportChat:         {"support_chat", fcm.ChatChannel, 2 * time.Minute, "support", "Soporte", "Nuevo mensaje de soporte."},
 	SupportCall:         {"support_call", fcm.DefaultChannel, 2 * time.Minute, "support", "Llamada de soporte", "Tienes una llamada de soporte."},
 	RideCall:            {"ride_call", fcm.DefaultChannel, 90 * time.Second, "ride-call", "Llamada", "Te están llamando sobre el viaje."},
 	General:             {"general", fcm.DefaultChannel, 2 * time.Minute, "notif", "Rundi", "Tienes una notificación nueva."},

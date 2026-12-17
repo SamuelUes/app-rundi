@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import mapsService from '../../../services/map/mapsService';
+import type { NearbyPlace } from '../../../services/map/googleMapsService';
 import alertService from '../../../services/notification/alertService';
-import { formatCoords, isValidCoordLocal, metersBetween, type Coords } from '../../../utils/geo/rideCoords';
+import { formatCoords, isValidCoordLocal, metersBetween, parseCoordsText, type Coords } from '../../../utils/geo/rideCoords';
 import { checkLocationAllowed, type LocationValidationResult } from '../../../utils/geo/locationValidation';
 import {
   loadRecentLocations,
@@ -15,6 +16,8 @@ import type { SearchRideState } from './useSearchRideState';
 
 const DEFAULT_FALLBACK_COORDS = { latitude: 12.1364, longitude: -86.2514 };
 const REGION_IDLE_DELAY_MS = 900;
+const CURRENT_LOCATION_SNAP_METERS = 100;
+const PLACE_NAME_SNAP_METERS = 75;
 
 type MapSelectionState =
   | 'origin'
@@ -155,6 +158,61 @@ export function useSearchRideLocation(
     [userId, setRecentOriginLocations, setRecentDestinationLocations],
   );
 
+  const manualOriginAddressRef = useRef(manualOriginAddress);
+  useEffect(() => {
+    manualOriginAddressRef.current = manualOriginAddress;
+  }, [manualOriginAddress]);
+
+  // Etiqueta preferida para la ubicación guardada: el nombre almacenado si
+  // no es texto de coordenadas ("12.12141, -86.25242"); "Ubicación actual"
+  // si el punto coincide con el GPS; o las coords formateadas como
+  // provisional (luego se resuelve un nombre coloquial).
+  const savedOriginLabel = useCallback(
+    (point: Coords): string => {
+      const raw = typeof savedLocation?.address === 'string' ? savedLocation.address.trim() : '';
+      if (raw && !parseCoordsText(raw)) return raw;
+      if (coords && metersBetween(coords, point) <= CURRENT_LOCATION_SNAP_METERS) {
+        return defaultLabels.currentLocation;
+      }
+      return formatCoords(point);
+    },
+    [savedLocation?.address, coords, defaultLabels.currentLocation],
+  );
+
+  // Cuando la ubicación guardada solo trae coordenadas, resuelve un nombre
+  // coloquial (lugar cercano → reverse geocode). Solo aplica el resultado si
+  // el label sigue siendo el provisional, para no pisar una selección
+  // posterior del usuario.
+  const resolveColloquialOriginLabel = useCallback(
+    async (point: Coords, provisionalLabel: string) => {
+      let friendly: string | null = null;
+      try {
+        const places = await mapsService.getNearbyPlaces(point);
+        let nearest: NearbyPlace | null = null;
+        let best = PLACE_NAME_SNAP_METERS;
+        for (const place of places) {
+          const dist = metersBetween(point, place);
+          if (dist <= best) {
+            nearest = place;
+            best = dist;
+          }
+        }
+        friendly = nearest?.name?.trim() || null;
+      } catch {
+        friendly = null;
+      }
+      if (!friendly) {
+        const address = await mapsService.reverseGeocode(point).catch(() => null);
+        friendly = address?.trim() || null;
+      }
+      if (!friendly) return;
+      if (manualOriginAddressRef.current !== provisionalLabel) return;
+      setOrigin(friendly);
+      setManualOriginAddress(friendly);
+    },
+    [setOrigin, setManualOriginAddress],
+  );
+
   // Initialize origin from saved location or GPS
   useEffect(() => {
     if (hasManualOriginOverride) return;
@@ -168,14 +226,21 @@ export function useSearchRideLocation(
         originCoords &&
         Math.abs(originCoords.latitude - firebaseCoords.latitude) < 0.000001 &&
         Math.abs(originCoords.longitude - firebaseCoords.longitude) < 0.000001;
-      if (!sameAsCurrent) {
+      const savedAddress = savedOriginLabel(firebaseCoords);
+      const savedIsCoords = !!parseCoordsText(savedAddress);
+      // Con coords iguales el label aún puede venir viejo (formatCoords del
+      // efecto de borrador que corre antes de que llegue savedLocation).
+      const labelOutOfSync =
+        savedAddress !== manualOriginAddress &&
+        (!savedIsCoords || !manualOriginAddress.trim() || !!parseCoordsText(manualOriginAddress));
+      if (!sameAsCurrent || labelOutOfSync) {
         setOriginCoords(firebaseCoords);
-        const savedAddress = savedLocation.address || formatCoords(firebaseCoords);
         setOrigin(savedAddress);
         setManualOriginAddress(savedAddress);
         setManualOriginDraft(firebaseCoords);
         setHasPinnedOrigin(true);
-        setCameraTarget(firebaseCoords);
+        if (!sameAsCurrent) setCameraTarget(firebaseCoords);
+        if (savedIsCoords) void resolveColloquialOriginLabel(firebaseCoords, savedAddress);
       }
       return;
     }
@@ -189,7 +254,7 @@ export function useSearchRideLocation(
       setHasPinnedOrigin(true);
       setCameraTarget(gpsCoords);
     }
-  }, [coords, hasManualOriginOverride, originCoords, savedLocation, defaultLabels.origin]);
+  }, [coords, hasManualOriginOverride, originCoords, savedLocation, defaultLabels.origin, defaultLabels.currentLocation, manualOriginAddress, savedOriginLabel, resolveColloquialOriginLabel]);
 
   // Ensure manualOriginDraft has a base value
   useEffect(() => {
@@ -197,13 +262,13 @@ export function useSearchRideLocation(
     if (!manualOriginDraft && base) {
       setManualOriginDraft(base);
       if (!manualOriginAddress) {
-        setManualOriginAddress(origin || formatCoords(base));
+        setManualOriginAddress(origin || savedOriginLabel(base));
       }
       if (!hasPinnedOrigin) {
         setHasPinnedOrigin(true);
       }
     }
-  }, [originCoords, coords, manualOriginDraft, manualOriginAddress, origin, savedLocation?.coords, hasPinnedOrigin]);
+  }, [originCoords, coords, manualOriginDraft, manualOriginAddress, origin, savedLocation?.coords, hasPinnedOrigin, savedOriginLabel]);
 
   // Destination selection mode: set initial draft once per entry.
   // No re-seedear mientras el usuario mueve el mapa: cada frame de pan

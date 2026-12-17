@@ -34,6 +34,10 @@ class NotificationService {
     return `${title}::${body}`;
   }
 
+  private isChatNotification(data?: any) {
+    return data?.type === 'chat_message' || data?.type === 'support_chat';
+  }
+
   /**
    * Inicializar servicio de notificaciones (legacy — permissions now handled by notificationSetup)
    */
@@ -112,7 +116,10 @@ class NotificationService {
     await this.dismissManagedNotification(notificationKey);
 
     try {
-      if (!silent) await this.ensureAndroidChannel();
+      if (!silent) {
+        if (this.isChatNotification(data)) await this.ensureAndroidChatChannel();
+        else await this.ensureAndroidChannel();
+      }
       const notificationId = await Notifications.scheduleNotificationAsync({
         content: {
           title,
@@ -125,7 +132,15 @@ class NotificationService {
           sound: silent ? false : 'notification.wav',
           priority: silent ? Notifications.AndroidNotificationPriority.LOW : Notifications.AndroidNotificationPriority.MAX,
           ...(!silent ? { vibrate: [0, 250, 250, 250] } : {}),
-          ...(Platform.OS === 'android' ? { channelId: silent ? 'rundi-client-ride-silent-v1' : 'rundi-default-v2' } : {}),
+          ...(Platform.OS === 'android'
+            ? {
+                channelId: silent
+                  ? 'rundi-client-ride-silent-v1'
+                  : this.isChatNotification(data)
+                    ? 'rundi-chat-v1'
+                    : 'rundi-default-v2',
+              }
+            : {}),
         },
         trigger: null, // Mostrar inmediatamente
       });
@@ -175,6 +190,25 @@ class NotificationService {
     }
   }
 
+  private async ensureAndroidChatChannel() {
+    try {
+      if (Platform.OS !== 'android') return;
+      await Notifications.setNotificationChannelAsync('rundi-chat-v1', {
+        name: this.tr('channels.chat'),
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: 'notification.wav',
+        vibrationPattern: [0, 180, 100, 180],
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        enableVibrate: true,
+        enableLights: true,
+        lightColor: '#FF9800',
+        showBadge: true,
+      });
+    } catch (e) {
+      // noop
+    }
+  }
+
   /**
    * Obtener token actual (deprecated — FCM handles tokens now)
    */
@@ -187,6 +221,8 @@ class NotificationService {
    */
   async showLocalNotification(title: string, body: string, data?: any) {
     try {
+      if (this.isChatNotification(data)) await this.ensureAndroidChatChannel();
+      else await this.ensureAndroidChannel();
       await Notifications.scheduleNotificationAsync({
         content: {
           title,
@@ -194,7 +230,9 @@ class NotificationService {
           data,
           sound: 'notification.wav',
           priority: Notifications.AndroidNotificationPriority.HIGH,
-          ...(Platform.OS === 'android' ? { channelId: 'rundi-default-v2' } : {}),
+          ...(Platform.OS === 'android'
+            ? { channelId: this.isChatNotification(data) ? 'rundi-chat-v1' : 'rundi-default-v2' }
+            : {}),
         },
         trigger: null, // Mostrar inmediatamente
       });

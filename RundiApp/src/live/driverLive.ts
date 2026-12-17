@@ -6,9 +6,15 @@
 
 import {
   GeoPoint,
+  Timestamp,
+  collection,
   doc,
+  getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import { getFirebaseFirestore } from '../config/firebase';
 import { FS_COL } from '../constants/firestore';
@@ -163,6 +169,7 @@ export async function writeTripParticipantLocation(
       );
       confirmTripLocationWrite(gate, Date.now());
       devRideTrackingStage('trip_write_confirmed');
+      await publishPublicRideLocations(db, liveId, uid, latitude, longitude);
     } catch (error) {
       releaseTripLocationWrite(gate);
       throw error;
@@ -170,5 +177,47 @@ export async function writeTripParticipantLocation(
   } catch (error) {
     devRideTrackingStage('trip_write_failed');
     throw error;
+  }
+}
+
+async function publishPublicRideLocations(
+  db: Awaited<ReturnType<typeof getFirebaseFirestore>>,
+  liveId: string,
+  uid: string,
+  latitude: number,
+  longitude: number,
+): Promise<void> {
+  devRideTrackingStage('public_share_sync_start');
+  try {
+    const tripSnap = await getDoc(doc(db, FS_COL.tripsLive, liveId));
+    if (!tripSnap.exists() || tripSnap.data()?.driverId !== uid) {
+      devRideTrackingStage('public_share_sync_not_driver');
+      return;
+    }
+
+    const activeShares = await getDocs(query(
+      collection(db, FS_COL.tripsLive, liveId, 'publicShares'),
+      where('expiresAt', '>', Timestamp.now()),
+    ));
+    if (activeShares.empty) {
+      devRideTrackingStage('public_share_sync_no_codes');
+      return;
+    }
+    await Promise.all(activeShares.docs.map((share) => setDoc(
+      doc(db, FS_COL.publicRideTracking, share.id),
+      {
+        location: {
+          latitude,
+          longitude,
+          updatedAt: serverTimestamp(),
+        },
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    )));
+    devRideTrackingStage('public_share_sync_confirmed');
+  } catch {
+    devRideTrackingStage('public_share_sync_failed');
+    // Public-view fan-out must never block the participant's canonical GPS write.
   }
 }

@@ -27,7 +27,6 @@ import proximityService, {
   isRegistrationUploadsInProgress,
   subscribeRegistrationUploadsInProgress,
 } from '../../services/ride/proximityService';
-import ridesService from '../../services/ride/ridesService';
 import PreflightBiometricPrompt from '../../components/shared/PreflightBiometricPrompt';
 import TermsAndConditionsModal, { CURRENT_TERMS_VERSION } from '../../components/shared/TermsAndConditionsModal';
 import PermissionsExplanation from '../../components/permissions/PermissionsExplanation';
@@ -199,154 +198,6 @@ const PreflightCheckScreen = ({ navigation, route }: any) => {
     setTermsCheckedDocuments(buildInitialTermsCheckedState());
     return false;
   }, [user?.id]);
-
-  // Confirma el viaje programado sin bloquear: actualiza acciones y el store
-  // cuando responde, aunque el usuario ya haya navegado fuera del preflight.
-  const confirmProgrammedRideAction = useCallback(async (programmedAction: PreflightAction) => {
-    const rideId = programmedAction.metadata?.rideId as string | undefined;
-    if (!rideId) {
-      return;
-    }
-
-    try {
-      let confirmedRidePayload: any = null;
-
-      if (programmedAction.type === 'programmed_ride_client_confirm') {
-        const confirmResult = await ridesService.confirmProgrammedRideClient(rideId);
-        confirmedRidePayload = confirmResult?.ride ?? null;
-      } else {
-        await ridesService.confirmProgrammedRideDriver(rideId, programmedAction.metadata?.driverInvitationAt ?? 0);
-      }
-
-      if (modeSwitchRequestedRef.current) {
-        return;
-      }
-
-      const currentSummary = getPreflightResult();
-      const baseActions = currentSummary?.actions ?? actionsRef.current;
-      const nextActions = baseActions.filter(
-        (action) =>
-          action !== programmedAction &&
-          !(
-            action.metadata?.rideId === rideId &&
-            (action.type === 'programmed_ride_client_confirm' ||
-              action.type === 'programmed_ride_driver_confirm')
-          ),
-      );
-      let derivedActions = nextActions;
-
-      if (programmedAction.type === 'programmed_ride_client_confirm' && confirmedRidePayload) {
-        const hasDriverAssigned = Boolean(confirmedRidePayload.driverId);
-        const scheduledDateText = confirmedRidePayload.scheduledAt
-          ? new Date(confirmedRidePayload.scheduledAt).toLocaleString()
-          : undefined;
-        // Si el backend pospuso el viaje (usuario en otro viaje), sigue en
-        // programmedRides hasta el nuevo horario → HomeOffers espera la
-        // promoción y navega a tracking solo.
-        const wasPostponed =
-          Boolean(confirmedRidePayload.postponedReason) ||
-          (typeof confirmedRidePayload.scheduledAt === 'number' &&
-            confirmedRidePayload.scheduledAt > Date.now() + 60 * 1000 &&
-            confirmedRidePayload.scheduledAt !== programmedAction.metadata?.scheduledAt);
-
-        const followUpAction: PreflightAction = {
-          type: 'active_ride',
-          title: hasDriverAssigned
-            ? t('client.home.activeRide.driverOnRoute')
-            : t('client.home.activeRide.confirm'),
-          subtitle: scheduledDateText
-            ? t('shared.preflight.programmedRide.actionSubtitle', { date: scheduledDateText })
-            : undefined,
-          routeName: hasDriverAssigned && !wasPostponed ? rideTrackingRoute : waitingRideRoute,
-          routeParams: {
-            rideId: confirmedRidePayload.id || rideId,
-            driverId: confirmedRidePayload.driverId ?? undefined,
-            driverName: confirmedRidePayload.driver?.name ?? undefined,
-            vehiclePlate:
-              confirmedRidePayload.vehicle?.plate ??
-              confirmedRidePayload.driver?.vehicle?.plate ??
-              undefined,
-          },
-          metadata: {
-            rideId: confirmedRidePayload.id || rideId,
-            status: confirmedRidePayload.status ?? 'client_confirmed',
-            driverId: confirmedRidePayload.driverId ?? null,
-            source: 'preflight_programmed_confirm',
-          },
-        };
-
-        derivedActions = [followUpAction, ...nextActions];
-
-        if (wasPostponed) {
-          alertService.showInfoAlert(
-            t('shared.preflight.programmedRide.postponedTitle'),
-            t('shared.preflight.programmedRide.postponedBody'),
-          );
-        }
-      }
-
-      actionsRef.current = derivedActions;
-      setPreflightResult({
-        role: currentSummary?.role ?? role,
-        timestamp: Date.now(),
-        actions: derivedActions,
-        region: currentSummary?.region,
-        preflightData: currentSummary?.preflightData,
-      });
-    } catch (confirmErr: any) {
-      console.error('❌ [Preflight] Error confirmando viaje programado:', confirmErr);
-      alertService.showErrorAlert(
-        confirmErr?.message || t('shared.preflight.programmedRide.confirmError'),
-      );
-    }
-  }, [role, rideTrackingRoute, waitingRideRoute, t]);
-
-  // Muestra el prompt de confirmación del viaje programado SIN bloquear el
-  // preflight: el toast global persiste tras la navegación hasta que el
-  // usuario responda (o lo descarte).
-  const promptProgrammedRideConfirmation = useCallback(
-    (programmedAction: PreflightAction) => {
-      const rideId = programmedAction.metadata?.rideId as string | undefined;
-      if (!rideId) {
-        return;
-      }
-      const scheduledAt = programmedAction.metadata?.scheduledAt as number | undefined;
-      const scheduledText = scheduledAt ? new Date(scheduledAt).toLocaleString() : '';
-      const isDriverPrompt = programmedAction.type === 'programmed_ride_driver_confirm';
-
-      const title = t(
-        isDriverPrompt
-          ? 'shared.preflight.programmedRide.driverPromptTitle'
-          : 'shared.preflight.programmedRide.promptTitle',
-      );
-      const body = scheduledText
-        ? t(
-            isDriverPrompt
-              ? 'shared.preflight.programmedRide.driverPromptBody'
-              : 'shared.preflight.programmedRide.promptBody',
-            { date: scheduledText },
-          )
-        : t(
-            isDriverPrompt
-              ? 'shared.preflight.programmedRide.driverPromptBodyNoDate'
-              : 'shared.preflight.programmedRide.promptBodyNoDate',
-          );
-      const confirmLabel = t('shared.preflight.programmedRide.confirmButton');
-      const cancelLabel = t('shared.preflight.programmedRide.notNowButton');
-
-      alertService.showConfirmAlert(
-        title,
-        body,
-        () => {
-          void confirmProgrammedRideAction(programmedAction);
-        },
-        undefined,
-        confirmLabel,
-        cancelLabel,
-      );
-    },
-    [confirmProgrammedRideAction, t],
-  );
 
   const executeChecks = useCallback(async () => {
     console.log(`🔍 [Preflight] Iniciando verificaciones para rol=${role}`);
@@ -627,20 +478,6 @@ const PreflightCheckScreen = ({ navigation, route }: any) => {
 
     console.log(`✅ [Preflight] Verificaciones completadas. Acciones: ${actionsRef.current.length}`);
 
-    const programmedAction = actionsRef.current.find(
-      (candidate) =>
-        candidate.type === 'programmed_ride_client_confirm' ||
-        candidate.type === 'programmed_ride_driver_confirm',
-    );
-
-    if (programmedAction) {
-      try {
-        promptProgrammedRideConfirmation(programmedAction);
-      } catch (promptError) {
-        console.warn('⚠️ [Preflight] No se pudo mostrar el prompt de viaje programado:', promptError);
-      }
-    }
-
     const shouldNavigate = await handleTermsIfNeeded(preflightData?.terms);
     if (shouldNavigate) {
       const approval = serverDriverApproval;
@@ -665,7 +502,6 @@ const PreflightCheckScreen = ({ navigation, route }: any) => {
     isFCMAvailable,
     configureFCM,
     logout,
-    promptProgrammedRideConfirmation,
     t,
   ]);
 

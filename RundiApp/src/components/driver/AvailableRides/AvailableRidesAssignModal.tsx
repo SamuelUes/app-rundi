@@ -90,7 +90,7 @@ export function AvailableRidesAssignModal({
               disabled={assigningProgrammedRide}
               onPress={onCancel}
             >
-              <Text style={[styles.assignActionText, { color: colors.text }]}>{t('driver.available.assignModal.cancel')}</Text>
+              <Text style={[styles.assignActionText, { color: '#ffffff' }]}>{t('driver.available.assignModal.cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.assignActionButton, { backgroundColor: colors.primary }]}

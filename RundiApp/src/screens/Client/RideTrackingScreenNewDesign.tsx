@@ -596,7 +596,7 @@ export default function RideTrackingScreenNewDesign({ route, navigation }: RideT
     try {
       const pickupAddress = rideData?.origin?.address || tr('labels.pickupFallback');
       // Código de compartición (expira solo, no expone el rideId real)
-      const { code } = await ridesService.createRideShareToken(rideId);
+      const { code } = await ridesService.createRideShareCode(rideId);
       const trackingUrl = `https://rundiapp.com/tracking?code=${code}`;
       const message = tr('labels.shareMessage', {
         driver: driverData.name || tr('labels.driverUnknown'),

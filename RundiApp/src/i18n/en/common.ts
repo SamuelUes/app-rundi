@@ -79,7 +79,7 @@ const common = {
             },
           },
           emergencyButton: {
-            modalTitle: 'mergency',
+            modalTitle: 'Emergency',
             modalSubtitle: 'Choose the emergency service you need',
             options: {
               police: {
@@ -1160,6 +1160,7 @@ const common = {
                 invalidPhoneNumber: 'The phone number is invalid. Check the international format.',
                 smsTooManyRequests: 'You requested too many codes. Please wait before trying again.',
                 smsQuotaExceeded: 'SMS quota reached for now. Please try again later.',
+                smsSecurityCheckFailed: 'We could not complete the security check. Try again later or contact support.',
                 smsNetworkError: 'We could not connect to send the SMS. Check your connection and retry.',
                 noActiveVerification: 'No active verification found. Request a new code.',
                 codeLength: 'Enter the 6-digit code from your SMS.',
@@ -1176,6 +1177,7 @@ const common = {
          notificationService: {
            channels: {
              default: 'Rundi notifications',
+             chat: 'Chat messages',
              activeRide: 'Active ride',
            },
            newRide: {

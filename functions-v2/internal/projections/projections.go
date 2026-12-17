@@ -504,7 +504,10 @@ func projectRide(ctx context.Context, pool *pgxpool.Pool, c *firestore.Client, e
 		data["appliedVersion"] = projectedVersion
 	}
 	liveRef := c.Collection(fs.ColTripsLive).Doc(liveID)
-	return writeRideProjection(ctx, c, liveRef, data, projectedVersion)
+	if err := writeRideProjection(ctx, c, liveRef, data, projectedVersion); err != nil {
+		return err
+	}
+	return syncPublicRideTracking(ctx, c, liveID, data)
 }
 
 func writeRideProjection(ctx context.Context, c *firestore.Client, liveRef *firestore.DocumentRef, data map[string]any, version any) error {

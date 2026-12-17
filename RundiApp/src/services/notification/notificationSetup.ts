@@ -33,6 +33,18 @@ export const setupAndroidChannels = async (): Promise<void> => {
     showBadge: true,
   });
 
+  await create('rundi-chat-v1', {
+    name: tr('channels.chat'),
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'notification.wav',
+    vibrationPattern: [0, 180, 100, 180],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    enableVibrate: true,
+    enableLights: true,
+    lightColor: '#FF9800',
+    showBadge: true,
+  });
+
   await create('rundi-active-ride-v2', {
     name: tr('channels.activeRide'),
     importance: Notifications.AndroidImportance.HIGH,

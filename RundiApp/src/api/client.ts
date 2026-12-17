@@ -6,6 +6,7 @@
  */
 
 import axios, { type AxiosInstance } from 'axios';
+import { Platform } from 'react-native';
 import { getFirebaseAuth } from '../config/firebase';
 import { apiConfig } from '../config/apiConfig';
 import { loadNativeFirebaseAppCheck } from '../utils/firebase/nativeFirebase';
@@ -17,9 +18,9 @@ const client: AxiosInstance = axios.create({
 });
 
 // App Check (best-effort): RNFB v26 API modular — initializeAppCheck una vez
-// (providers por defecto: playIntegrity/appAttest+fallback; 'debug' en dev si
-// hay APP_CHECK_DEBUG_TOKEN). getToken(false) devuelve el token cacheado del
-// SDK mientras siga válido. En "monitor"/"off" el backend tolera su ausencia;
+// (providers por defecto: playIntegrity/appAttest+fallback; 'debug' solo en dev
+// si hay un token registrado para la plataforma). getToken(false) devuelve el
+// token cacheado del SDK mientras siga válido. En "monitor"/"off" el backend tolera su ausencia;
 // en "enforce" sin token responde 401 — mejor fallar explícito que bloquear
 // la llamada aquí (Expo Go no tiene el módulo nativo).
 let appCheckInstance: any = null;
@@ -34,7 +35,12 @@ async function getAppCheckToken(): Promise<string | null> {
       return null;
     }
     if (!appCheckInstance) {
-      const debugToken = process.env.APP_CHECK_DEBUG_TOKEN;
+      const debugToken = __DEV__
+        ? Platform.select({
+            ios: process.env.APP_CHECK_DEBUG_TOKEN_IOS || process.env.APP_CHECK_DEBUG_TOKEN,
+            android: process.env.APP_CHECK_DEBUG_TOKEN_ANDROID || process.env.APP_CHECK_DEBUG_TOKEN,
+          })
+        : undefined;
       appCheckInstance = mod.initializeAppCheck(undefined, {
         provider: {
           providerOptions: {

@@ -141,11 +141,11 @@ export function SearchRideRouteBubble({
                       >
                         {label}
                       </Text>
-                      {subtitle ? (
+                      {/* {subtitle ? (
                         <Text style={styles.timelineSubtitle} numberOfLines={1}>
                           {subtitle}
                         </Text>
-                      ) : null}
+                      ) : null} */}
                     </View>
                     <Ionicons
                       name="search"

@@ -44,7 +44,7 @@ func TestConsumerCoalescedRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	httpReq := req.Task.GetHttpRequest()
-	wantName := "projects/test-project/locations/us-east1/queues/test-queue/tasks/consumer-wake-123456789"
+	wantName := "projects/test-project/locations/us-east1/queues/test-queue/tasks/consumer-wake-15-123456789"
 	// La task se programa para el FIN de la ventana de 15s: todo evento
 	// comprometido dentro es reclamado por este barrido.
 	wantSchedule := int64((win + 1) * 15)
@@ -54,5 +54,14 @@ func TestConsumerCoalescedRequest(t *testing.T) {
 		httpReq.GetUrl() != "https://us-east1-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/test-project/jobs/rundi-consumer:run" ||
 		httpReq.GetOauthToken().GetServiceAccountEmail() != cfg.CloudTasksSAEmail {
 		t.Fatalf("unexpected request: %v", req)
+	}
+}
+
+func TestConsumerWindowRequest(t *testing.T) {
+	cfg := &config.Config{ProjectID: "test", Region: "us-east1", CloudTasksQueue: "queue"}
+	req, err := consumerWindowRequest(cfg, "consumer-wake-short", 10, 3)
+	if err != nil || req.Task.GetScheduleTime().GetSeconds() != 33 ||
+		req.Task.GetName() != "projects/test/locations/us-east1/queues/queue/tasks/consumer-wake-short-3-10" {
+		t.Fatalf("unexpected request %v, %v", req, err)
 	}
 }

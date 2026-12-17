@@ -437,7 +437,7 @@ const createStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
   primary: { backgroundColor: '#B38737', borderRadius: 12, paddingHorizontal: 16, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
   primaryText: { color: '#241A09', fontWeight: '700' },
-  secondary: { backgroundColor: isDark ? '#3A3430' : '#F0ECE7', borderRadius: 12, paddingHorizontal: 16, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
-  secondaryText: { color: colors.text, fontWeight: '700' },
+  secondary: { backgroundColor: '#e65c5c', borderRadius: 12, paddingHorizontal: 16, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  secondaryText: { color: '#ffffff', fontWeight: '700' },
   disabled: { opacity: 0.5 },
 });

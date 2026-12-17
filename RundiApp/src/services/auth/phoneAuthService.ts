@@ -65,6 +65,8 @@ class PhoneAuthService {
         message = this.tr('errors.smsTooManyRequests');
       } else if (code === 'auth/quota-exceeded') {
         message = this.tr('errors.smsQuotaExceeded');
+      } else if (String(code).toLowerCase().includes('recaptcha')) {
+        message = this.tr('errors.smsSecurityCheckFailed');
       } else if (typeof error?.message === 'string') {
         const text = error.message.toLowerCase();
         if (text.includes('network')) {

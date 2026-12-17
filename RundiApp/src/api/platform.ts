@@ -85,11 +85,11 @@ export async function acceptPreflightTerms(): Promise<void> {
   await client.post('/platform/preflight/accept-terms');
 }
 
-export async function createRideShareToken(
+export async function createRideShareCode(
   rideId: string,
   ttlHours = 24,
-): Promise<{ token: string; expiresAt: number }> {
-  const { data } = await client.post<{ token: string; expiresAt: number }>(
+): Promise<{ code: string; expiresAt: number }> {
+  const { data } = await client.post<{ code: string; expiresAt: number }>(
     `/platform/rides/${rideId}/share`,
     { ttlHours },
   );

@@ -47,6 +47,77 @@ service cloud.firestore {
         && v.latitude is number && v.latitude >= -90 && v.latitude <= 90
         && v.longitude is number && v.longitude >= -180 && v.longitude <= 180;
     }
+    function shareCodePath(code) {
+      return /databases/$(database)/documents/SYSTEM_ride_share_codes/$(code);
+    }
+    function validShareCode(code) {
+      return code is string && code.matches('^[A-Za-z0-9_-]{22}$');
+    }
+    function hasActiveShareMapping(code) {
+      return validShareCode(code)
+        && exists(shareCodePath(code))
+        && get(shareCodePath(code)).data.expiresAt is timestamp
+        && get(shareCodePath(code)).data.expiresAt > request.time;
+    }
+    function validPublicRoutePoint(point) {
+      return point == null
+        || (validGeoPoint(point)
+          && point.keys().hasOnly(['latitude', 'longitude']));
+    }
+    function validPublicRoute(route) {
+      return route is map
+        && route.keys().hasOnly(['origin', 'waypoints', 'destination'])
+        && route.keys().hasAll(['origin', 'waypoints', 'destination'])
+        && validPublicRoutePoint(route.origin)
+        && validPublicRoutePoint(route.destination)
+        && route.waypoints is list && route.waypoints.size() <= 5
+        && (route.waypoints.size() < 1 || validPublicRoutePoint(route.waypoints[0]))
+        && (route.waypoints.size() < 2 || validPublicRoutePoint(route.waypoints[1]))
+        && (route.waypoints.size() < 3 || validPublicRoutePoint(route.waypoints[2]))
+        && (route.waypoints.size() < 4 || validPublicRoutePoint(route.waypoints[3]))
+        && (route.waypoints.size() < 5 || validPublicRoutePoint(route.waypoints[4]));
+    }
+    function validPublicDriver(driver) {
+      return driver == null
+        || (driver is map
+          && driver.keys().hasOnly(['name', 'licenseNumber'])
+          && (!driver.keys().hasAny(['name'])
+            || driver.name == null
+            || (driver.name is string && driver.name.size() <= 128))
+          && (!driver.keys().hasAny(['licenseNumber'])
+            || driver.licenseNumber == null
+            || (driver.licenseNumber is string && driver.licenseNumber.size() <= 50)));
+    }
+    function validPublicVehicle(vehicle) {
+      return vehicle == null
+        || (vehicle is map
+          && vehicle.keys().hasOnly(['plate'])
+          && vehicle.keys().hasAll(['plate'])
+          && vehicle.plate is string && vehicle.plate.size() <= 20);
+    }
+    function validPublicRideLocation(location) {
+      return location == null
+        || (validGeoPoint(location)
+          && location.keys().hasAll(['latitude', 'longitude', 'updatedAt'])
+          && location.keys().hasOnly(['latitude', 'longitude', 'heading', 'updatedAt'])
+          && location.updatedAt is timestamp
+          && (!location.keys().hasAny(['heading'])
+            || (location.heading is number && location.heading >= 0 && location.heading < 360)));
+    }
+    function validPublicRideTracking(data) {
+      return data.keys().hasOnly([
+          'status', 'driver', 'vehicle', 'vehicleType', 'route', 'location', 'updatedAt', 'expiresAt'])
+        && data.keys().hasAll([
+          'status', 'driver', 'vehicleType', 'route', 'location', 'updatedAt', 'expiresAt'])
+        && data.status is string && data.status.size() <= 32
+        && data.vehicleType is string && data.vehicleType.size() <= 64
+        && validPublicDriver(data.driver)
+        && (!data.keys().hasAny(['vehicle']) || validPublicVehicle(data.vehicle))
+        && validPublicRoute(data.route)
+        && validPublicRideLocation(data.location)
+        && (data.updatedAt == null || data.updatedAt is timestamp)
+        && data.expiresAt is timestamp;
+    }
     function validChangedString(data, fields, field, maxSize) {
       return !fields.hasAny([field])
         || (data[field] is string && data[field].size() <= maxSize);
@@ -304,6 +375,17 @@ service cloud.firestore {
       allow list: if isDriver() && resource.data.status == 'requested';
       allow write: if false; // comandos vía API; el consumidor proyecta
 
+      // El capitán puede descubrir los códigos activos de este viaje para
+      // replicar su ubicación, pero nunca crear ni modificar vínculos.
+      match /publicShares/{shareCode} {
+        function tripParticipant() {
+          let tripPath = /databases/$(database)/documents/REALTIME_trips_live/$(tripId);
+          return isAuth() && exists(tripPath) && isTripParticipant(get(tripPath).data);
+        }
+        allow get, list: if tripParticipant();
+        allow write: if false;
+      }
+
       match /private/pickup {
         allow get: if isAuth() && (resource == null || resource.data.clientId == uid());
         allow list, write: if false;
@@ -324,6 +406,38 @@ service cloud.firestore {
           && validChangedNumber(request.resource.data, request.resource.data.keys(), 'speed')
           && validChangedNumber(request.resource.data, request.resource.data.keys(), 'accuracy');
       }
+    }
+
+    // Vista allowlisted para una landing pública. El código es una capability:
+    // solo permite get del doc exacto; no permite enumerar códigos ni crear
+    // documentos. El único update del cliente es la ubicación del conductor
+    // asignado, validada contra el mapeo privado escrito por el backend.
+    // Esquema del doc: status, driver.name/licenseNumber, vehicle.plate,
+    // vehicleType, route.origin / route.waypoints / route.destination,
+    // location y expiresAt. El mapping
+    // SYSTEM_ride_share_codes/{code} nunca se expone como lectura directa.
+    match /REALTIME_public_ride_tracking/{shareCode} {
+      allow get: if hasActiveShareMapping(shareCode)
+        && (resource == null
+          || (validPublicRideTracking(resource.data)
+            && resource.data.expiresAt > request.time
+            && resource.data.expiresAt == get(shareCodePath(shareCode)).data.expiresAt));
+      allow list: if false;
+      allow create, delete: if false;
+      allow update: if hasActiveShareMapping(shareCode)
+        && isDriver()
+        && get(shareCodePath(shareCode)).data.driverId == uid()
+        && get(shareCodePath(shareCode)).data.status
+          in ['accepted', 'driver_on_route', 'driver_arrived', 'in_progress']
+        && resource.data.expiresAt is timestamp
+        && resource.data.expiresAt > request.time
+        && resource.data.expiresAt == get(shareCodePath(shareCode)).data.expiresAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['location', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.location is map
+        && request.resource.data.location.updatedAt == request.time
+        && validPublicRideTracking(request.resource.data);
     }
 
     // Ofertas por conductor — backend crea/actualiza; driver lee solo las suyas
@@ -477,6 +591,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /SYSTEM_projection_status/{docId} {
+      allow read, write: if false;
+    }
+    match /SYSTEM_ride_share_codes/{code} {
       allow read, write: if false;
     }
     // Decisión diaria de compliance reutilizable — solo el backend la escribe

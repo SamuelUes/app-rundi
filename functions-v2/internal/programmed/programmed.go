@@ -83,7 +83,8 @@ func (s *Service) Create(ctx context.Context, uid string, in map[string]any) (st
 	if !ok || scheduledMs <= time.Now().UnixMilli() {
 		return "", "", apperr.New(400, "scheduledAt debe ser futuro (epoch ms)")
 	}
-	id := uuid.NewString()
+	ref := s.fs.Collection(col).NewDoc()
+	id := ref.ID
 	doc := map[string]any{
 		"clientId":        uid,
 		"status":          "scheduled",
@@ -137,7 +138,7 @@ func (s *Service) Create(ctx context.Context, uid string, in map[string]any) (st
 			if err := tx.Create(s.fs.Collection(fs.ColProgrammedCodes).Doc(sc), map[string]any{"rideId": id}); err != nil {
 				return err
 			}
-			return tx.Create(s.fs.Collection(col).Doc(id), doc)
+			return tx.Create(ref, doc)
 		})
 		if status.Code(err) == codes.AlreadyExists {
 			continue

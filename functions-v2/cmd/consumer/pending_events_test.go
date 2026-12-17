@@ -106,6 +106,14 @@ func TestPendingEventLeaseIntegration(t *testing.T) {
 			if got := snap.Data()["status"]; got != want {
 				t.Fatalf("attempt %d: status=%v, want %s", i, got, want)
 			}
+			if i < pendingEventMaxAttempts {
+				if blocked, err := claimPendingEvent(ctx, c, ref); err != nil || blocked != nil {
+					t.Fatalf("backoff must block claim: %v, %v", blocked, err)
+				}
+				if _, err := ref.Update(ctx, []firestore.Update{{Path: "nextAttemptAt", Value: time.Now().Add(-time.Second)}}); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 		_, err := c.Collection(fs.ColProcessedEvents).Doc(ref.ID).Get(ctx)
 		if status.Code(err) != codes.NotFound {
@@ -139,6 +147,9 @@ func TestPendingEventLeaseIntegration(t *testing.T) {
 		}
 		if failures, _ := snap.Data()["processingFailures"].(int64); failures != 1 {
 			t.Fatalf("got %d handler failures, want 1", failures)
+		}
+		if _, err := ref.Update(ctx, []firestore.Update{{Path: "nextAttemptAt", Value: time.Now().Add(-time.Second)}}); err != nil {
+			t.Fatal(err)
 		}
 		claim, err = claimPendingEvent(ctx, c, ref)
 		if err != nil || claim == nil {
@@ -224,6 +235,12 @@ func TestPendingEventLeaseIntegration(t *testing.T) {
 		snap, err := ref.Get(ctx)
 		if err != nil || snap.Data()["status"] != "pending" {
 			t.Fatalf("failure must leave event pending: %v", err)
+		}
+		if n, err := processPendingEventsWithHandler(ctx, c, handler); err != nil || n != 0 || calls != 1 {
+			t.Fatalf("backoff should prevent retry: processed=%d calls=%d err=%v", n, calls, err)
+		}
+		if _, err := ref.Update(ctx, []firestore.Update{{Path: "nextAttemptAt", Value: time.Now().Add(-time.Second)}}); err != nil {
+			t.Fatal(err)
 		}
 		if n, err := processPendingEventsWithHandler(ctx, c, handler); err != nil || n != 1 {
 			t.Fatalf("retry sweep: processed=%d err=%v", n, err)

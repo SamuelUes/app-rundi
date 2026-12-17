@@ -22,6 +22,22 @@ export function isValidCoordLocal(value: Coords | null | undefined): value is Co
   return true;
 }
 
+// Entrada libre tipo "12.12654, -86.24640" (coma, punto y coma o espacio).
+const COORDS_TEXT_PATTERN = /^\s*([+-]?\d{1,3}(?:\.\d+)?)\s*([,;]|\s)\s*([+-]?\d{1,3}(?:\.\d+)?)\s*$/;
+
+// Parsea texto de coordenadas a { latitude, longitude }. Con separador en
+// blanco exige al menos un decimal para no tratar texto tipo "27 32" como
+// coordenadas.
+export function parseCoordsText(input: string): Coords | null {
+  const match = COORDS_TEXT_PATTERN.exec(input);
+  if (!match) return null;
+  const [, latText, separator, lngText] = match;
+  const explicitSeparator = separator === ',' || separator === ';';
+  if (!explicitSeparator && !latText.includes('.') && !lngText.includes('.')) return null;
+  const coords = { latitude: Number(latText), longitude: Number(lngText) };
+  return isValidCoordLocal(coords) ? coords : null;
+}
+
 export function metersBetween(a: Coords, b: Coords): number {
   return haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude);
 }

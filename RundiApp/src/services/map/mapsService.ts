@@ -3,6 +3,7 @@
  */
 
 import googleMapsService from './googleMapsService';
+import type { NearbyPlace } from './googleMapsService';
 
 interface Coordinates {
   latitude: number;
@@ -26,6 +27,10 @@ class MapsService {
 
   async autocomplete(input: string, location?: Coordinates): Promise<any[]> {
     return googleMapsService.autocomplete(input, location);
+  }
+
+  async getNearbyPlaces(center: Coordinates): Promise<NearbyPlace[]> {
+    return googleMapsService.getNearbyPlaces(center);
   }
 
   async getPlaceDetails(placeId: string): Promise<Coordinates | null> {

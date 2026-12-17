@@ -33,6 +33,7 @@ type SendOpts struct {
 }
 
 const DefaultChannel = "rundi-default-v2"
+const ChatChannel = "rundi-chat-v1"
 const ActiveRideChannel = "rundi-active-ride-v2"
 const ClientRideSilentChannel = "rundi-client-ride-silent-v1"
 

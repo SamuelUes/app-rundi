@@ -22,7 +22,7 @@ import {
   confirmProgrammedRide,
   createProgrammedRide as v2CreateProgrammedRide,
 } from '../../api/programmed';
-import { createRideShareToken as v2CreateRideShareToken } from '../../api/platform';
+import { createRideShareCode as v2CreateRideShareCode } from '../../api/platform';
 import { FS_COL } from '../../constants/firestore';
 import { getCurrentServiceAreaId } from '../../utils/geo/serviceArea';
 import { markRideCanceledLocally } from '../../utils/ride/clientRideState';
@@ -867,9 +867,9 @@ class RidesService {
     await v2RejectRide(rideId, reason ?? 'driver_rejected');
   }
 
-  async createRideShareToken(rideId: string): Promise<{ code: string }> {
-    const { token } = await v2CreateRideShareToken(rideId);
-    return { code: token };
+  async createRideShareCode(rideId: string): Promise<{ code: string }> {
+    const { code } = await v2CreateRideShareCode(rideId);
+    return { code };
   }
 
   async updateRideStatus(rideId: string, status: Ride['status'], additionalData?: any): Promise<any> {

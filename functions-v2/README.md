@@ -78,6 +78,19 @@ compliance, retenciones y purga de eventos outbox publicados cada 6 horas.
 ventana debe superar la cadencia: una interrupción mayor al solapamiento puede
 dejar cambios fuera de la reconciliación; los checkpoints aún no están conectados.
 Los eventos `failed` del outbox no se purgan automáticamente.
+Las tasks de cada viaje programado invocan `rundi-programmed` a la hora
+prevista; si se promueve un viaje, el scheduler despierta al consumer para
+proyectarlo sin esperar su tick. El worker requiere `cloudtasks.enqueuer` sobre
+la cola y `iam.serviceAccountUser` sobre la cuenta firmante de Tasks; ejecutar
+la configuración IAM de `deploy.sh` antes de usar `SKIP_SETUP=1`.
+
+El consumer registra `consumer.run` por ejecución y la API `consumer.wake`
+por ruta. El job `rundi-consumer-tick` identifica el tick por separado. Las
+ventanas de wakes del API se configuran con `CONSUMER_WAKE_WINDOW_SECONDS`
+(15 por defecto) y `CONSUMER_WAKE_SHORT_WINDOW_SECONDS` (0 = inmediato).
+Las escrituras de telemetría `POST /rides/{id}/locations` no despiertan al
+consumer. Los errores de pendientes Firestore aplican backoff antes de
+reintentar; si no hay nuevos wakes, el tick sigue siendo su respaldo.
 El seed de catálogo en `0008` solo emite eventos para filas actualizadas en los
 últimos 30 minutos: no sirve para reconstruir proyecciones antiguas borradas ni
 recuperar un deploy interrumpido durante más tiempo.

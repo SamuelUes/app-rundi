@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../../../hooks/shared/theme/useTheme';
@@ -27,8 +27,14 @@ export function NavigationAppSelector({
   const { t } = useTranslation();
   const { colors } = useTheme();
   const progress = useRef(new Animated.Value(0)).current;
+  const optionsProgress = useRef(new Animated.Value(1)).current;
+  const optionsAnimation = useRef<Animated.CompositeAnimation | null>(null);
+  const latestStep = useRef(step);
+  const [displayStep, setDisplayStep] = useState(step);
   const dismissStarted = useRef(false);
   const [dismissing, setDismissing] = useState(false);
+  const [transitioningOptions, setTransitioningOptions] = useState(false);
+  latestStep.current = step;
 
   useEffect(() => {
     const entrance = Animated.timing(progress, {
@@ -39,6 +45,40 @@ export function NavigationAppSelector({
     entrance.start();
     return () => entrance.stop();
   }, [progress]);
+
+  useEffect(() => {
+    if (step === displayStep) return;
+    setTransitioningOptions(true);
+    optionsAnimation.current?.stop();
+
+    const fadeOut = Animated.timing(optionsProgress, {
+      toValue: 0,
+      duration: 90,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    optionsAnimation.current = fadeOut;
+    fadeOut.start(({ finished }) => {
+      if (!finished) return;
+      setDisplayStep(latestStep.current);
+
+      const fadeIn = Animated.timing(optionsProgress, {
+        toValue: 1,
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      });
+      optionsAnimation.current = fadeIn;
+      fadeIn.start(({ finished: entered }) => {
+        if (entered) setTransitioningOptions(false);
+      });
+    });
+  }, [displayStep, optionsProgress, step]);
+
+  useEffect(
+    () => () => optionsAnimation.current?.stop(),
+    [],
+  );
 
   const dismissThen = (action: () => void) => {
     if (dismissStarted.current) return;
@@ -74,17 +114,28 @@ export function NavigationAppSelector({
       },
     ],
   };
+  const optionsAnimatedStyle = {
+    opacity: optionsProgress,
+    transform: [
+      {
+        translateX: optionsProgress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [12, 0],
+        }),
+      },
+    ],
+  };
 
   const title =
-    step === 'apps'
+    displayStep === 'apps'
       ? t('driver.activeRide.navigation.title')
       : t('driver.activeRide.navigation.googleMaps');
   const subtitle =
-    step === 'apps'
+    displayStep === 'apps'
       ? t('driver.activeRide.navigation.subtitle')
       : t('driver.activeRide.navigation.googleMapsModeSubtitle');
   const actions =
-    step === 'apps'
+    displayStep === 'apps'
       ? [
           {
             key: 'googleMaps',
@@ -145,66 +196,68 @@ export function NavigationAppSelector({
           },
         ]}
       >
-        <View style={styles.header}>
-          <View style={[styles.iconBadge, { backgroundColor: `${colors.primary}24` }]}>
-            <Ionicons name="navigate" size={21} color={colors.primary} />
-          </View>
-          <View style={styles.heading}>
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-              {title}
-            </Text>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={2}>
-              {subtitle}
-            </Text>
-          </View>
-          <Pressable
-            style={styles.closeButton}
-            onPress={() => dismissThen(onClose)}
-            disabled={dismissing}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={t('shared.toast.closeLabel')}
-          >
-            <Ionicons name="close" size={21} color={colors.textSecondary} />
-          </Pressable>
-        </View>
-
-        <View style={styles.actions}>
-          {actions.map((action) => (
-            <Pressable
-              key={action.key}
-              style={[
-                styles.actionButton,
-                action.primary
-                  ? { backgroundColor: colors.primary }
-                  : {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                    },
-              ]}
-              onPress={() =>
-                action.dismiss ? dismissThen(action.onPress) : action.onPress()
-              }
-              disabled={dismissing}
-              accessibilityRole="button"
-            >
-              <Ionicons
-                name={action.icon}
-                size={18}
-                color={action.primary ? '#1C1917' : colors.primary}
-              />
-              <Text
-                style={[
-                  styles.actionText,
-                  { color: action.primary ? '#1C1917' : colors.text },
-                ]}
-                numberOfLines={1}
-              >
-                {action.label}
+        <Animated.View style={[styles.stepContent, optionsAnimatedStyle]}>
+          <View style={styles.header}>
+            <View style={[styles.iconBadge, { backgroundColor: `${colors.primary}24` }]}>
+              <Ionicons name="navigate" size={21} color={colors.primary} />
+            </View>
+            <View style={styles.heading}>
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+                {title}
               </Text>
+              <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={2}>
+                {subtitle}
+              </Text>
+            </View>
+            <Pressable
+              style={styles.closeButton}
+              onPress={() => dismissThen(onClose)}
+              disabled={dismissing}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t('shared.toast.closeLabel')}
+            >
+              <Ionicons name="close" size={21} color={colors.textSecondary} />
             </Pressable>
-          ))}
-        </View>
+          </View>
+
+          <View style={styles.actions}>
+            {actions.map((action) => (
+              <Pressable
+                key={action.key}
+                style={[
+                  styles.actionButton,
+                  action.primary
+                    ? { backgroundColor: colors.primary }
+                    : {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                ]}
+                onPress={() =>
+                  action.dismiss ? dismissThen(action.onPress) : action.onPress()
+                }
+                disabled={dismissing || transitioningOptions}
+                accessibilityRole="button"
+              >
+                <Ionicons
+                  name={action.icon}
+                  size={18}
+                  color={action.primary ? '#1C1917' : colors.primary}
+                />
+                <Text
+                  style={[
+                    styles.actionText,
+                    { color: action.primary ? '#1C1917' : colors.text },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </Animated.View>
       </Animated.View>
     </View>
   );
@@ -235,6 +288,9 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     boxShadow: '0px 8px 22px rgba(0, 0, 0, 0.25)',
+  },
+  stepContent: {
+    alignSelf: 'stretch',
   },
   header: {
     flexDirection: 'row',

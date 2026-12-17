@@ -62,9 +62,10 @@ func (h *Handler) premiumDrivers(w http.ResponseWriter, r *http.Request) {
 	apperr.JSON(w, http.StatusOK, map[string]any{"driverIds": ids})
 }
 
-// PublicRoutes — /public (sin auth; el token HMAC es la autorización).
+// PublicRoutes — /public (sin auth; el código opaco es la autorización).
 func (h *Handler) PublicRoutes() chi.Router {
 	r := chi.NewRouter()
+	r.Options("/ride-tracking", h.publicTrackingOptions)
 	r.Get("/ride-tracking", h.publicTracking)
 	return r
 }
@@ -189,7 +190,7 @@ func (h *Handler) share(w http.ResponseWriter, r *http.Request) {
 		TTLHours int `json:"ttlHours,omitempty"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	out, err := h.svc.CreateShareToken(r.Context(), uid(r),
+	out, err := h.svc.CreateShareCode(r.Context(), uid(r),
 		chi.URLParam(r, "rideId"), body.TTLHours)
 	if err != nil {
 		apperr.Write(w, err)
@@ -199,12 +200,33 @@ func (h *Handler) share(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) publicTracking(w http.ResponseWriter, r *http.Request) {
-	out, err := h.svc.PublicTracking(r.Context(), r.URL.Query().Get("token"))
+	setPublicTrackingCORS(w, r)
+	w.Header().Set("Cache-Control", "no-store")
+	out, err := h.svc.PublicTracking(r.Context(), r.URL.Query().Get("code"))
 	if err != nil {
 		apperr.Write(w, err)
 		return
 	}
 	apperr.JSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) publicTrackingOptions(w http.ResponseWriter, r *http.Request) {
+	setPublicTrackingCORS(w, r)
+	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func setPublicTrackingCORS(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	switch origin {
+	case "https://rundiapp.com", "https://www.rundiapp.com",
+		"http://localhost:3000", "http://127.0.0.1:3000":
+	default:
+		return
+	}
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Add("Vary", "Origin")
 }
 
 // GET /v1/platform/sms-codes/verified-phone?phone=&userId= —

@@ -24,6 +24,7 @@ export const FS_COL = {
   tripsLive: 'REALTIME_trips_live',
   driverOffers: 'REALTIME_driver_offers',
   driverPublic: 'REALTIME_driver_public_profiles',
+  publicRideTracking: 'REALTIME_public_ride_tracking',
   paymentsLive: 'REALTIME_payments_live',
   driverWallet: 'REALTIME_driver_wallet',
   calls: 'REALTIME_calls',

@@ -326,6 +326,11 @@ const authScreens = {
               checkNumber: '• Asegúrate de que el número sea correcto',
             },
             backButton: '← Volver',
+            exitConfirm: {
+              title: '¿Salir de la verificación?',
+              message: 'Si sales ahora, perderás el código de verificación y tendrás que solicitar uno nuevo.',
+              confirm: 'Salir',
+            },
             alerts: {
               codeIncompleteTitle: 'Código incompleto',
               codeIncompleteMessage: 'Ingresa un código de 6 dígitos para continuar.',

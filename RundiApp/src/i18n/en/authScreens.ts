@@ -326,6 +326,11 @@ const authScreens = {
                 checkNumber: '• Make sure the phone number is correct',
               },
               backButton: '← Back',
+              exitConfirm: {
+                title: 'Leave verification?',
+                message: 'If you leave now, you will lose your verification code and will need to request a new one.',
+                confirm: 'Leave',
+              },
               alerts: {
                 codeIncompleteTitle: 'Incomplete code',
                 codeIncompleteMessage: 'Enter a 6-digit code to continue.',

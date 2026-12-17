@@ -56,6 +56,7 @@ import {
   maneuverFallbackEs,
   maneuverTextKey,
 } from '../../utils/navigation/maneuverIcons';
+import { DRIVER_CANCELED_REASON } from '../../utils/ride/cancellationReason';
 
 interface RouteParams {
   rideId: string;
@@ -900,7 +901,7 @@ export default function ActiveRideScreen({ route, navigation }: any) {
 
   const { isCancellingRide, cancelButtonScale, handleCancelRide } = useRideCancellation({
     rideId,
-    cancelReason: t('driver.activeRide.notifications.canceledByDriver'),
+    cancelReason: DRIVER_CANCELED_REASON,
     cancelOptions: { canceledBy: 'driver' },
     canCancel: !isCompleted && !isCanceled,
     cannotCancelTitle: t('driver.activeRide.alerts.cannotCancelTitle'),

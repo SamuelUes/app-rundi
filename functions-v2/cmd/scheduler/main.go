@@ -27,6 +27,7 @@ import (
 	"github.com/rundi/functions-v2/internal/notifications"
 	"github.com/rundi/functions-v2/internal/programmed"
 	"github.com/rundi/functions-v2/internal/reconcile"
+	"github.com/rundi/functions-v2/internal/tasks"
 )
 
 func main() {
@@ -61,6 +62,16 @@ func main() {
 	//   maintenance — reconcile, compliance diario, cleanups y retención
 	//                 (rundi-maintenance cada 6h).
 	only := os.Getenv("SCHEDULER_ONLY")
+	var wakeConsumer func(context.Context) error
+	if only == "" || only == "programmed" || only == "realtime" {
+		producer, err := tasks.NewProducer(ctx, cfg)
+		if err != nil {
+			slog.Warn("programmed consumer wake unavailable", "err", err)
+		} else {
+			defer producer.Close()
+			wakeConsumer = producer.WakeConsumer
+		}
+	}
 	if only == "" || only == "programmed" || only == "realtime" {
 		var sender *fcm.Sender
 		if app, err := firebase.NewApp(ctx, nil); err == nil {
@@ -74,7 +85,7 @@ func main() {
 		progSvc.SetNotifications(notifications.NewCenter(fsClient, sender))
 	}
 	if only == "programmed" {
-		p, c, perr := progSvc.Process(ctx, "scheduler-programmed")
+		p, c, perr := processProgrammed(ctx, progSvc.Process, wakeConsumer, "scheduler-programmed")
 		if perr != nil {
 			slog.Error("programmed sweep", "err", perr)
 			os.Exit(1)
@@ -128,7 +139,7 @@ func main() {
 	if realtime {
 		// Viajes programados: promoción en ventana + retención
 		// (processProgrammedRides de v1). Respaldo del job dedicado por minuto.
-		runProgrammed(ctx, progSvc, "scheduler")
+		runProgrammed(ctx, progSvc, wakeConsumer, "scheduler")
 	}
 	if maintenance {
 		// Failed events require human review and are never purged here.
@@ -160,8 +171,22 @@ func reconcileWindow() time.Duration {
 	return 7 * time.Hour
 }
 
-func runProgrammed(ctx context.Context, progSvc *programmed.Service, source string) {
-	p, c, err := progSvc.Process(ctx, source)
+func processProgrammed(ctx context.Context, process func(context.Context, string) (int, int, error), wake func(context.Context) error, source string) (int, int, error) {
+	p, c, err := process(ctx, source)
+	// A failed promotion can still have committed outbox events before failing
+	// to mark the Firestore document; wake on errors as well as successes.
+	if wake != nil && (p > 0 || err != nil) {
+		wakeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if wakeErr := wake(wakeCtx); wakeErr != nil {
+			slog.Warn("programmed consumer wake failed; tick will recover", "err", wakeErr)
+		}
+	}
+	return p, c, err
+}
+
+func runProgrammed(ctx context.Context, progSvc *programmed.Service, wake func(context.Context) error, source string) {
+	p, c, err := processProgrammed(ctx, progSvc.Process, wake, source)
 	if err != nil {
 		slog.Error("programmed sweep", "err", err)
 	}

@@ -94,6 +94,7 @@ export default function RecurringRideFormScreen({ navigation, route }: any) {
     tr('defaults.locationFallback'),
     tr('labels.noResults'),
     tr('search.error'),
+    tr('defaults.currentLocation'),
   );
 
   const openSearch = useCallback((target: RecurringRideFieldTarget) => {
